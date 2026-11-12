@@ -8,10 +8,15 @@ GOLDEN_KVMD_DIR      ?= ../kvmd
 
 .PHONY: all build gen test lint fmt vet run clean docs golden golden-image golden-capture
 
+COMPANION_BINS ?= kvmd-htpasswd kvmd-totp kvmd-override
+
 all: build
 
 build:
 	go build -o $(OUT)/$(BINARY) ./cmd/kvmd
+	@for name in $(COMPANION_BINS); do \
+		ln -sf $(BINARY) "$(OUT)/$$name"; \
+	done
 
 gen:
 	go run ./cmd/genkeymap -csv keymap.csv -out internal/keyboard/mappings.go
