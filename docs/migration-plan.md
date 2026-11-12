@@ -57,7 +57,9 @@ ping (покрыто `internal/htserver/htserver_test.go`).
 - [x] `internal/apps/kvmd` — каркас демона и HID-подсистема:
   - [x] `AuthManager` (login/logout, токены, expire/extend, USC, TOTP, `force_users`);
   - [x] `InfoManager` (system/auth/meta/extras/health/uptime/node/fan, legacy `hw`);
-  - [ ] `Streamer` — управление `ustreamer` (запуск/рестарт/параметры/состояние);
+  - [x] `Streamer` — ядро: `Params`, `Runner` (запуск/рестарт/остановка `ustreamer`),
+    `/state`, snapshot/preview и `TriggerState`/`PollState`;
+    [ ] stream-контроллер и HTTP-API `/streamer*`;
   - [x] HTTP/WS-хендлеры `/hid*`, `/info`, `/ws` и `/auth/*`; [ ] `/atx*`, `/streamer*`.
 - [x] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
 - [ ] Golden-тесты совместимости против Python-демона.
@@ -66,9 +68,11 @@ ping (покрыто `internal/htserver/htserver_test.go`).
 CH9329, видит состояние стрима и HID.
 
 **Статус:** HID-путь (CH9329 + WS-ввод + `/hid*` + broadcast), auth-слой
-(`/auth/*`, cookie-сессии, expire/extend, TOTP, USC) и info-слой
-(`InfoManager`, `/info`, WS `info`, legacy `hw`) реализованы и покрыты
-unit/integration-тестами; остальные подсистемы Фазы 1 ещё в работе.
+(`/auth/*`, cookie-сессии, expire/extend, TOTP, USC), info-слой
+(`InfoManager`, `/info`, WS `info`, legacy `hw`) и ядро streamer'а
+(`Params`, `Runner`, `/state`, snapshot/preview, poll) реализованы и покрыты
+unit/integration-тестами; HTTP-API `/streamer*`, stream-контроллер и остальные
+подсистемы Фазы 1 ещё в работе.
 
 ---
 

@@ -1,7 +1,8 @@
 # Статус реализации
 
 Актуально на момент завершения **Фазы 0**, HID-части и auth-слоя **Фазы 1**,
-а также info-слоя (`InfoManager`, `GET /info`, WS `info`).
+info-слоя (`InfoManager`, `GET /info`, WS `info`) и ядра streamer'а
+(`Params`, `Runner`, `Streamer`).
 
 ## Что уже реализовано
 
@@ -21,6 +22,7 @@
 | `internal/plugins/auth` | `BaseAuthService`, `htpasswd` (SSHA-512/256, `$6$`/`$5$`/`$apr1$`/`$1$`, bcrypt), `forbidden`, реестр плагинов и динамические опции |
 | `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/auth/*`, `/info`, `AuthManager`, broadcast `hid`/`info`, poll состояния |
 | `internal/apps/kvmd/info` | `InfoManager` и субменеджеры `system`, `auth`, `meta`, `extras`, `health`, `uptime`, `node`, `fan`; legacy-агрегация `hw` |
+| `internal/apps/kvmd/streamer` | `Params`, `Runner` и ядро `Streamer`: параметры/лимиты/features, запуск и супервизия `ustreamer`, `/state`, snapshot/preview, `TriggerState`/`PollState` |
 | `internal/tools`, `internal/env`, `internal/logging`, `internal/aioproc`, `internal/aiotools` | базовые утилиты |
 | `internal/version` | версия `4.234` |
 | `docs/` | проектная документация |
@@ -69,6 +71,21 @@ WebSocket:
   субменеджеров рассылают частичные обновления `{"event_type":"info", ...}`
   по полю, состояние перечитывается по триггеру/таймеру.
 
+### Streamer
+
+Реализовано ядро `internal/apps/kvmd/streamer` (без HTTP/WS-обвязки):
+
+- `Params` — `quality`/`resolution`/`desired_fps`/`h264_bitrate`/`h264_gop`,
+  features, limits, clamp, `SetParams` с проверкой лимитов и доступных разрешений;
+  `GetApplied` мержит ответ `ustreamer /state` и игнорирует битый ответ;
+- `Runner` — `pre_start_cmd` → процесс → лог stdout/stderr → backoff 1 с и рестарт,
+  `post_stop_cmd`, отложенная остановка через `shutdown_delay`, подстановка
+  `{unix}`/`{quality}`/… в команды;
+- `Streamer` — `GetState` (`features`, `limits`, `params`, `applied`, `streamer`,
+  `snapshot`), `TakeSnapshot`/`RemoveSnapshot`, preview JPEG с сохранением
+  пропорций и перекодировкой, `TriggerState`/`PollState` с гранулярностью
+  `full`/`params`/`streamer`/`snapshot`.
+
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/fsnotify` — обёртка над `fsnotify` (аналог `inotify.py`).
@@ -78,7 +95,8 @@ WebSocket:
 - Точный nginx-совместимый формат access-log.
 - Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime` (сейчас `htpasswd` и
   `forbidden`).
-- Фаза 1: streamer, остальные HTTP/WS-API KVM.
+- Фаза 1: HTTP/WS-API streamer'а (`/streamer*`), stream-контроллер и остальные
+  HTTP/WS-API KVM.
 - `info/fan` — реальный клиент `kvmd-fan.sock` (сейчас `monitored=false`, `state=null`).
 - HID-бэкенды `serial`/`_mcu`, `otg`, `bt`, `spi` (в рантайме пока не реализованы).
 
@@ -157,3 +175,8 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/info?legacy=0&fields=no
   таймаутом; при отсутствии бинарника `version` пустой, `features` пустые.
 - Роутер — `gin` (по решению заказчика): ~57 модулей в графе зависимостей, сборка
   требует Go 1.26+.
+- Preview снапшота масштабируется nearest-neighbour средствами Go, а не LANCZOS
+  как PIL: размеры/пропорции и JPEG-качество совместимы, но пиксельная
+  интерполяция может отличаться.
+- `PollState` пока не устанавливает обработчик `SIGUSR2` (в Python он форсирует
+  обновление `streamer`); триггеры `TriggerState`/`SetParams` работают.
