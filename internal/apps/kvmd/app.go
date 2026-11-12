@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/pikvm/pikvmgo/internal/apps/kvmd/info"
 	"github.com/pikvm/pikvmgo/internal/config"
 	"github.com/pikvm/pikvmgo/internal/htserver"
 	"github.com/pikvm/pikvmgo/internal/plugins/hid"
@@ -23,6 +24,7 @@ type App struct {
 	logger     *slog.Logger
 	srv        *htserver.Server
 	auth       *AuthManager
+	info       *info.InfoManager
 	hid        hid.BaseHid
 	keymapPath string
 }
@@ -66,13 +68,19 @@ func NewWithHid(cfg *config.Section, logger *slog.Logger, h hid.BaseHid) (*App, 
 		logger:     logger,
 		srv:        htserver.New(auth, logger),
 		auth:       auth,
+		info:       info.New(cfg),
 		hid:        h,
 		keymapPath: keymapPath,
 	}
 	app.registerWebSocket()
 	app.registerHIDAPI()
 	app.registerAuthAPI()
+	app.registerInfoAPI()
 	return app, nil
+}
+
+func (a *App) registerInfoAPI() {
+	newInfoApi(a.info).register(a.srv)
 }
 
 // Server exposes the HTTP/WS server (for tests and advanced wiring).
@@ -100,7 +108,14 @@ func (a *App) registerWebSocket() {
 				return err
 			}
 			keymaps := a.keymapsState()
-			return ws.SendEvent("hid_keymaps", keymaps)
+			if err := ws.SendEvent("hid_keymaps", keymaps); err != nil {
+				return err
+			}
+			if err := ws.SendEvent("info", a.info.GetState(nil)); err != nil {
+				return err
+			}
+			a.info.TriggerState()
+			return nil
 		},
 		OnClose: func(ws *htserver.WsSession) {
 			a.auth.StopWSSession(ws.Token())
@@ -127,6 +142,14 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		for state := range states {
 			a.srv.Broadcast("hid", state)
+		}
+	}()
+
+	pollCtx, pollCancel := context.WithCancel(ctx)
+	defer pollCancel()
+	go func() {
+		for state := range a.info.PollState(pollCtx) {
+			a.srv.Broadcast("info", state)
 		}
 	}()
 
