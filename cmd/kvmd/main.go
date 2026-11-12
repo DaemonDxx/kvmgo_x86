@@ -59,6 +59,8 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "kvmd:", err)
 		return 1
 	}
+	config.PatchRaw(main)
+	config.PatchRaw(override)
 
 	scheme := config.MakeScheme()
 	if _, err := config.PatchDynamic(main, override, scheme, pluginOptions); err != nil {
