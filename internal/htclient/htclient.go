@@ -104,6 +104,18 @@ func (c *Client) Post(ctx context.Context, path string, query url.Values, body i
 
 // Do performs an HTTP request against the Unix socket.
 func (c *Client) Do(ctx context.Context, method, path string, query url.Values, body io.Reader, contentType string) (*http.Response, error) {
+	return c.DoHeaders(ctx, method, path, query, body, contentType, nil)
+}
+
+// DoHeaders is Do with additional request headers.
+func (c *Client) DoHeaders(
+	ctx context.Context,
+	method, path string,
+	query url.Values,
+	body io.Reader,
+	contentType string,
+	headers http.Header,
+) (*http.Response, error) {
 	target := c.baseURL + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
@@ -112,7 +124,14 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", c.opts.UserAgent)
+	for key, values := range headers {
+		for _, value := range values {
+			req.Header.Add(key, value)
+		}
+	}
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", c.opts.UserAgent)
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
