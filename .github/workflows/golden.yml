@@ -1,0 +1,34 @@
+name: golden
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  golden:
+    name: Go vs Python golden contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run golden tests
+        run: go test -tags golden -run TestGolden -count=1 ./internal/apps/kvmd
+
+  capture:
+    name: Re-capture canon from Python kvmd
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: pikvm/kvmd
+          path: kvmd
+      - name: Capture goldens
+        run: make golden-capture GOLDEN_KVMD_DIR=kvmd
+      - name: Ensure the canon is reproducible
+        run: git diff --exit-code -- internal/apps/kvmd/testdata/golden
