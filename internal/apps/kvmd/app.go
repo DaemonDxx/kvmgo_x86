@@ -36,6 +36,8 @@ type App struct {
 	atx        atx.BaseAtx
 	msd        msd.BaseMsd
 	streamer   *streamer.Streamer
+	snapshoter *Snapshoter
+	logReader  *LogReader
 	keymapPath string
 
 	streamForever    bool
@@ -85,6 +87,20 @@ func NewWithPlugins(
 	st *streamer.Streamer,
 	ax atx.BaseAtx,
 	md msd.BaseMsd,
+) (*App, error) {
+	return NewWithLogReader(cfg, logger, h, st, ax, md, nil)
+}
+
+// NewWithLogReader constructs the daemon with an injected log reader (used by
+// tests). When lr is nil, it is built according to kvmd.log_reader.enabled.
+func NewWithLogReader(
+	cfg *config.Section,
+	logger *slog.Logger,
+	h hid.BaseHid,
+	st *streamer.Streamer,
+	ax atx.BaseAtx,
+	md msd.BaseMsd,
+	lr *LogReader,
 ) (*App, error) {
 	if logger == nil {
 		logger = slog.Default()
@@ -137,6 +153,16 @@ func NewWithPlugins(
 		streamForever = streamerCfg.Bool("forever")
 	}
 
+	if lr == nil {
+		enabled := true
+		if logReaderCfg := kvmdCfg.Section("log_reader"); logReaderCfg != nil {
+			enabled = logReaderCfg.Bool("enabled")
+		}
+		if enabled {
+			lr = NewLogReader()
+		}
+	}
+
 	app := &App{
 		cfg:               cfg,
 		logger:            logger,
@@ -147,6 +173,8 @@ func NewWithPlugins(
 		atx:               ax,
 		msd:               md,
 		streamer:          st,
+		snapshoter:        NewSnapshoterFromConfig(cfg, h, st, logger),
+		logReader:         lr,
 		keymapPath:        keymapPath,
 		streamForever:     streamForever,
 		streamerNotifier:  aiotools.NewNotifier(),
@@ -159,6 +187,8 @@ func NewWithPlugins(
 	app.registerAuthAPI()
 	app.registerInfoAPI()
 	app.registerStreamerAPI()
+	app.registerLogAPI()
+	app.registerExportAPI()
 	return app, nil
 }
 
@@ -251,6 +281,17 @@ func (a *App) Run(ctx context.Context) error {
 		a.streamer.Cleanup()
 	}()
 
+	snapshotCtx, snapshotCancel := context.WithCancel(ctx)
+	snapshotDone := make(chan struct{})
+	go func() {
+		defer close(snapshotDone)
+		a.snapshoter.Run(snapshotCtx, func() bool { return a.streamClients() > 0 }, a.streamerNotifier)
+	}()
+	defer func() {
+		snapshotCancel()
+		<-snapshotDone
+	}()
+
 	states := a.hid.PollState(ctx)
 	go func() {
 		for state := range states {
@@ -290,15 +331,16 @@ func (a *App) Run(ctx context.Context) error {
 	})
 }
 
-// streamController starts and stops ustreamer according to websocket clients
-// and kvmd.streamer.forever, and applies deferred parameter changes.
+// streamController starts and stops ustreamer according to websocket clients,
+// kvmd.streamer.forever and the periodic snapshoter, and applies deferred
+// parameter changes.
 func (a *App) streamController(ctx context.Context) {
 	prev := false
 	for {
 		clients := a.streamClients()
 		a.srv.Broadcast("clients", map[string]any{"count": clients})
 
-		cur := clients > 0 || a.streamForever
+		cur := clients > 0 || a.snapshoter.Snapshoting() || a.streamForever
 		switch {
 		case !prev && cur:
 			a.streamer.EnsureStart()

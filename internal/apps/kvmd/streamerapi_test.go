@@ -50,7 +50,7 @@ func TestAppStreamerAPIAndWebSocket(t *testing.T) {
 	startFakeStreamerServer(t, ustreamerSock, server)
 
 	runner := &fakeStreamerRunner{running: true}
-	app, kvmdSock := startStreamerTestApp(t, dir, ustreamerSock, runner, true, streamerFeatures())
+	app, kvmdSock := startStreamerTestApp(t, dir, ustreamerSock, runner, true, streamerFeatures(), nil)
 	client := streamerHTTPClient(kvmdSock)
 
 	waitAppCondition(t, 3*time.Second, func() bool { return runner.startCount() >= 1 })
@@ -161,7 +161,7 @@ func TestAppStreamerControllerFollowsWSClients(t *testing.T) {
 	})
 
 	runner := &fakeStreamerRunner{}
-	_, kvmdSock := startStreamerTestApp(t, dir, ustreamerSock, runner, false, streamerFeatures())
+	_, kvmdSock := startStreamerTestApp(t, dir, ustreamerSock, runner, false, streamerFeatures(), nil)
 	time.Sleep(100 * time.Millisecond)
 	if runner.startCount() != 0 || runner.isRunning() {
 		t.Fatal("streamer must not start without clients when forever=false")
@@ -194,7 +194,7 @@ func TestAppStreamerUnsupportedParams(t *testing.T) {
 		"desired_fps":  map[string]any{"default": 30, "min": 0, "max": 90},
 		"h264_bitrate": map[string]any{"default": 0},
 	}
-	app, kvmdSock := startStreamerTestApp(t, dir, ustreamerSock, runner, true, overrides)
+	app, kvmdSock := startStreamerTestApp(t, dir, ustreamerSock, runner, true, overrides, nil)
 	client := streamerHTTPClient(kvmdSock)
 	waitAppCondition(t, 3*time.Second, func() bool { return runner.startCount() >= 1 })
 
@@ -298,6 +298,9 @@ type fakeStreamerServer struct {
 	online   bool
 	width    int
 	height   int
+	started  chan struct{}
+	gate     <-chan struct{}
+	once     sync.Once
 }
 
 func (f *fakeStreamerServer) snapshotData() []byte {
@@ -328,7 +331,15 @@ func startFakeStreamerServer(t *testing.T, sock string, fake *fakeStreamerServer
 		online := fake.online
 		width := fake.width
 		height := fake.height
+		started := fake.started
+		gate := fake.gate
 		fake.mu.Unlock()
+		if started != nil {
+			fake.once.Do(func() { close(started) })
+		}
+		if gate != nil {
+			<-gate
+		}
 		c.Header("X-UStreamer-Online", strconv.FormatBool(online))
 		c.Header("X-UStreamer-Width", strconv.Itoa(width))
 		c.Header("X-UStreamer-Height", strconv.Itoa(height))
@@ -361,7 +372,7 @@ func startFakeStreamerServer(t *testing.T, sock string, fake *fakeStreamerServer
 	})
 }
 
-func startStreamerTestApp(t *testing.T, dir, ustreamerSock string, runner *fakeStreamerRunner, forever bool, overrides map[string]any) (*App, string) {
+func startStreamerTestApp(t *testing.T, dir, ustreamerSock string, runner *fakeStreamerRunner, forever bool, overrides map[string]any, snapshotConfig map[string]any) (*App, string) {
 	t.Helper()
 	keymapsDir := filepath.Join(dir, "keymaps")
 	if err := writeFile(keymapsDir, "en-us", ""); err != nil {
@@ -387,6 +398,7 @@ func startStreamerTestApp(t *testing.T, dir, ustreamerSock string, runner *fakeS
 			"atx":      map[string]any{"type": "disabled"},
 			"msd":      map[string]any{"type": "disabled"},
 			"streamer": streamerCfg,
+			"snapshot": snapshotConfig,
 			"server": map[string]any{
 				"unix":      sock,
 				"unix_rm":   true,
