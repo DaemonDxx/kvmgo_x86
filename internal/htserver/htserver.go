@@ -93,11 +93,12 @@ type WsOptions struct {
 
 // RunConfig configures the server listener.
 type RunConfig struct {
-	UnixPath  string
-	UnixRm    bool
-	UnixMode  os.FileMode
-	Heartbeat time.Duration
-	Logger    *slog.Logger
+	UnixPath        string
+	UnixRm          bool
+	UnixMode        os.FileMode
+	Heartbeat       time.Duration
+	AccessLogFormat string
+	Logger          *slog.Logger
 }
 
 // Server is an HTTP + WebSocket server over a Unix socket.
@@ -106,6 +107,7 @@ type Server struct {
 	auth      AuthChecker
 	heartbeat time.Duration
 	logger    *slog.Logger
+	access    *accessLogger
 
 	upgrader websocket.Upgrader
 
@@ -124,6 +126,7 @@ func New(auth AuthChecker, logger *slog.Logger) *Server {
 		engine:     gin.New(),
 		auth:       auth,
 		logger:     logger,
+		access:     newAccessLogger(DefaultAccessLogFormat),
 		wsSessions: map[*WsSession]struct{}{},
 		wsText:     map[string]WsTextHandler{},
 		wsBin:      map[byte]WsBinHandler{},
@@ -291,6 +294,9 @@ func (s *Server) Run(ctx context.Context, cfg RunConfig) error {
 	if cfg.Logger != nil {
 		s.logger = cfg.Logger
 	}
+	if cfg.AccessLogFormat != "" {
+		s.access = newAccessLogger(cfg.AccessLogFormat)
+	}
 	s.heartbeat = cfg.Heartbeat
 
 	if cfg.UnixRm {
@@ -396,12 +402,17 @@ func (s *Server) accessLog() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		c.Next()
-		s.logger.Info("access",
-			"method", c.Request.Method,
-			"path", c.Request.URL.Path,
-			"status", c.Writer.Status(),
-			"size", c.Writer.Size(),
-			"duration", time.Since(start).String(),
-		)
+		size := c.Writer.Size()
+		if size < 0 {
+			size = 0
+		}
+		s.logger.Info(s.access.render(
+			c.Request,
+			c.Writer.Status(),
+			size,
+			c.Writer.Header(),
+			start,
+			time.Since(start),
+		))
 	}
 }

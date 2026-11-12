@@ -276,6 +276,52 @@ func TestAuthManagerRequestChain(t *testing.T) {
 	}
 }
 
+func TestAuthManagerRequestAuthInfo(t *testing.T) {
+	path := writeHtpasswd(t, map[string]string{"alice": "secret"})
+	manager := newTestManager(t, map[string]any{"file": path}, nil, nil)
+	token, ok := manager.Login("alice", "secret", 0)
+	if !ok {
+		t.Fatal("login failed")
+	}
+
+	xhdr := func(passwd string) *http.Request {
+		req := httptest.NewRequest("GET", "/hid", nil)
+		req.Header.Set("X-KVMD-User", "alice")
+		req.Header.Set("X-KVMD-Passwd", passwd)
+		return req
+	}
+	basic := func(passwd string) *http.Request {
+		req := httptest.NewRequest("GET", "/hid", nil)
+		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("alice:"+passwd)))
+		return req
+	}
+
+	tests := []struct {
+		name string
+		req  *http.Request
+		want string
+	}{
+		{"xhdr", xhdr("secret"), "alice (xhdr)"},
+		{"xhdr forbidden", xhdr("wrong"), "alice (xhdr)"},
+		{"token", requestWithCookie(token), "alice (token)"},
+		{
+			"bad token",
+			requestWithCookie("0000000000000000000000000000000000000000000000000000000000000000"),
+			"- (token)",
+		},
+		{"basic", basic("secret"), "alice (basic)"},
+		{"basic forbidden", basic("wrong"), "alice (basic)"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_ = manager.Check(test.req, true, false)
+			if got := htserver.RequestAuthInfo(test.req); got != test.want {
+				t.Fatalf("RequestAuthInfo() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func requestWithCookie(token string) *http.Request {
 	req := httptest.NewRequest("GET", "/hid", nil)
 	req.AddCookie(&http.Cookie{Name: htserver.AuthCookieName, Value: token})

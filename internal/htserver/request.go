@@ -30,6 +30,20 @@ func RequestUnixCredentials(r *http.Request) *UnixCredentials {
 	return peerCredentials(conn)
 }
 
+type authInfoContextKey struct{}
+
+// SetRequestAuthInfo records the human-readable authentication info used by
+// the access log (%P), the same way Python stores it on the aiohttp request.
+func SetRequestAuthInfo(r *http.Request, info string) {
+	*r = *r.WithContext(context.WithValue(r.Context(), authInfoContextKey{}, info))
+}
+
+// RequestAuthInfo returns the auth info recorded by SetRequestAuthInfo.
+func RequestAuthInfo(r *http.Request) string {
+	info, _ := r.Context().Value(authInfoContextKey{}).(string)
+	return info
+}
+
 type authTokenContextKey struct{}
 
 // SetRequestAuthToken records the token that authenticated the request, the

@@ -451,6 +451,7 @@ func (a *AuthManager) Check(r *http.Request, authRequired, allowUSC bool) error 
 	if allowUSC {
 		if creds := htserver.RequestUnixCredentials(r); creds != nil {
 			if user := a.CheckUnixCredentials(creds); user != "" {
+				htserver.SetRequestAuthInfo(r, fmt.Sprintf("%s[%d] (unix)", user, creds.UID))
 				return nil
 			}
 		}
@@ -468,6 +469,7 @@ func (a *AuthManager) checkXHDR(r *http.Request) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	htserver.SetRequestAuthInfo(r, fmt.Sprintf("%s (xhdr)", parsedUser))
 	parsedPasswd, err := validators.Passwd(r.Header.Get("X-KVMD-Passwd"))
 	if err != nil {
 		return false, err
@@ -488,9 +490,12 @@ func (a *AuthManager) checkToken(r *http.Request) (bool, error) {
 		return false, err
 	}
 	token := parsedToken.(string)
-	if _, ok := a.CheckToken(token); !ok {
+	user, ok := a.CheckToken(token)
+	if !ok {
+		htserver.SetRequestAuthInfo(r, "- (token)")
 		return false, htserver.ErrForbidden
 	}
+	htserver.SetRequestAuthInfo(r, fmt.Sprintf("%s (token)", user))
 	htserver.SetRequestAuthToken(r, token)
 	return true, nil
 }
@@ -512,6 +517,7 @@ func (a *AuthManager) checkBasic(r *http.Request) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	htserver.SetRequestAuthInfo(r, fmt.Sprintf("%s (basic)", parsedUser))
 	parsedPasswd, err := validators.Passwd(parts[1])
 	if err != nil {
 		return false, err

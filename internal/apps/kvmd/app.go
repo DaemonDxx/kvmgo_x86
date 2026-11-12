@@ -323,11 +323,12 @@ func (a *App) Run(ctx context.Context) error {
 
 	serverCfg := a.cfg.Section("kvmd").Section("server")
 	return a.srv.Run(ctx, htserver.RunConfig{
-		UnixPath:  serverCfg.String("unix"),
-		UnixRm:    serverCfg.Bool("unix_rm"),
-		UnixMode:  os.FileMode(serverCfg.Int("unix_mode")),
-		Heartbeat: time.Duration(serverCfg.Float("heartbeat") * float64(time.Second)),
-		Logger:    a.logger,
+		UnixPath:        serverCfg.String("unix"),
+		UnixRm:          serverCfg.Bool("unix_rm"),
+		UnixMode:        os.FileMode(serverCfg.Int("unix_mode")),
+		Heartbeat:       time.Duration(serverCfg.Float("heartbeat") * float64(time.Second)),
+		AccessLogFormat: serverCfg.String("access_log_format"),
+		Logger:          a.logger,
 	})
 }
 
