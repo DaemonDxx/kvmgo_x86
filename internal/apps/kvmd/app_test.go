@@ -134,6 +134,7 @@ func TestAppHIDAPIAndWebSocket(t *testing.T) {
 
 	main := map[string]any{
 		"kvmd": map[string]any{
+			"auth": map[string]any{"enabled": false},
 			"hid": map[string]any{
 				"type":   "ch9329",
 				"keymap": filepath.Join(keymapsDir, "en-us"),

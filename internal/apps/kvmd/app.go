@@ -22,6 +22,7 @@ type App struct {
 	cfg        *config.Section
 	logger     *slog.Logger
 	srv        *htserver.Server
+	auth       *AuthManager
 	hid        hid.BaseHid
 	keymapPath string
 }
@@ -55,15 +56,22 @@ func NewWithHid(cfg *config.Section, logger *slog.Logger, h hid.BaseHid) (*App, 
 		keymapPath = hidCfg.String("keymap")
 	}
 
+	auth, err := NewAuthManagerFromConfig(kvmdCfg, logger)
+	if err != nil {
+		return nil, err
+	}
+
 	app := &App{
 		cfg:        cfg,
 		logger:     logger,
-		srv:        htserver.New(nil, logger),
+		srv:        htserver.New(auth, logger),
+		auth:       auth,
 		hid:        h,
 		keymapPath: keymapPath,
 	}
 	app.registerWebSocket()
 	app.registerHIDAPI()
+	app.registerAuthAPI()
 	return app, nil
 }
 
@@ -81,6 +89,7 @@ func (a *App) registerWebSocket() {
 			return map[string]any{"stream": parseBoolDefault(c.Query("stream"), true)}
 		},
 		OnOpen: func(ws *htserver.WsSession) error {
+			a.auth.StartWSSession(ws.Token())
 			a.hid.ClearEvents()
 			if err := ws.SendEvent("loop", map[string]any{
 				"version": map[string]any{"major": major, "minor": minor},
@@ -93,6 +102,10 @@ func (a *App) registerWebSocket() {
 			keymaps := a.keymapsState()
 			return ws.SendEvent("hid_keymaps", keymaps)
 		},
+		OnClose: func(ws *htserver.WsSession) {
+			a.auth.StopWSSession(ws.Token())
+			a.hid.ClearEvents()
+		},
 	})
 	a.srv.AddWSText("ping", func(ws *htserver.WsSession, _ map[string]any) error {
 		return ws.SendEvent("pong", map[string]any{})
@@ -101,6 +114,10 @@ func (a *App) registerWebSocket() {
 
 // Run starts HID subsystems and serves until ctx is cancelled.
 func (a *App) Run(ctx context.Context) error {
+	if err := a.auth.Sysprep(); err != nil {
+		return err
+	}
+	defer a.auth.Cleanup()
 	if err := a.hid.Start(ctx); err != nil {
 		return err
 	}
