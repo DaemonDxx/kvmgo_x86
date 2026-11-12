@@ -22,7 +22,11 @@ func TestInfoFields(t *testing.T) {
 	if _, err := InfoFields(variants)("system,health"); err == nil {
 		t.Fatal("InfoFields() must reject a field outside the variants")
 	}
-	if _, err := InfoFields(variants)(""); err == nil {
-		t.Fatal("InfoFields() must reject an empty list")
+	empty, err := InfoFields(variants)("")
+	if err != nil {
+		t.Fatalf("InfoFields() rejected an empty list: %v", err)
+	}
+	if items := empty.([]any); len(items) != 0 {
+		t.Fatalf("InfoFields(\"\") = %#v, want an empty list", items)
 	}
 }

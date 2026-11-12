@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pikvm/pikvmgo/internal/env"
 )
 
 const (
@@ -22,7 +24,7 @@ type UptimeInfoSubmanager struct {
 // NewUptime creates the uptime submanager. An empty path means /proc/uptime.
 func NewUptime(path string) *UptimeInfoSubmanager {
 	if path == "" {
-		path = defaultUptimePath
+		path = env.ProcfsPath(defaultUptimePath)
 	}
 	return &UptimeInfoSubmanager{path: path, notifier: newNotifier()}
 }

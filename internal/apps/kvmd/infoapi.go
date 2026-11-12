@@ -56,6 +56,11 @@ func (api *InfoApi) stateHandler(c *gin.Context) (any, error) {
 	for _, item := range parsed.([]any) {
 		fields = append(fields, item.(string))
 	}
+	if len(fields) == 0 {
+		// Python uses `valid_info_fields(...) or available`: an empty fields
+		// query means "all available", not an empty result.
+		fields = append(fields, available...)
+	}
 
 	if legacy {
 		return api.im.GetStateLegacy(fields), nil

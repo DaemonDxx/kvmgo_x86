@@ -24,7 +24,51 @@ func (e *Error) ErrorName() string { return "ValidatorError" }
 
 // RaiseError builds a validation error like Python's raise_error().
 func RaiseError(arg any, name string) error {
-	return &Error{Msg: fmt.Sprintf("The argument %q is not a valid %s", fmt.Sprintf("%v", arg), name)}
+	return &Error{Msg: fmt.Sprintf("The argument %s is not a valid %s", pyRepr(arg), name)}
+}
+
+// pyRepr formats a value like Python's repr() for the types that reach API
+// error messages. Strings use single quotes unless they contain a single quote
+// and no double quote, matching CPython's choice of quote character.
+func pyRepr(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return pyQuote(typed)
+	case []any:
+		parts := make([]string, 0, len(typed))
+		for _, item := range typed {
+			parts = append(parts, pyRepr(item))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case []string:
+		parts := make([]string, 0, len(typed))
+		for _, item := range typed {
+			parts = append(parts, pyQuote(item))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case nil:
+		return "None"
+	case bool:
+		if typed {
+			return "True"
+		}
+		return "False"
+	default:
+		return fmt.Sprintf("'%v'", value)
+	}
+}
+
+func pyQuote(value string) string {
+	quote := "'"
+	if strings.Contains(value, "'") && !strings.Contains(value, `"`) {
+		quote = `"`
+	}
+	escaped := strings.ReplaceAll(value, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, quote, `\`+quote)
+	escaped = strings.ReplaceAll(escaped, "\n", `\n`)
+	escaped = strings.ReplaceAll(escaped, "\r", `\r`)
+	escaped = strings.ReplaceAll(escaped, "\t", `\t`)
+	return quote + escaped + quote
 }
 
 func raiseErrorHidden(name string) error {
@@ -69,9 +113,10 @@ func StrippedStringNotEmpty(arg any) (any, error) {
 
 // Bool is valid_bool.
 func Bool(arg any) (any, error) {
+	const name = "bool (['1', 'true', 'yes'] or ['0', 'false', 'no'])"
 	s, err := StrippedStringNotEmpty(arg)
 	if err != nil {
-		return nil, &Error{Msg: "The argument is not a valid bool"}
+		return nil, RaiseError(arg, name)
 	}
 	switch strings.ToLower(s.(string)) {
 	case "1", "true", "yes":
@@ -79,13 +124,20 @@ func Bool(arg any) (any, error) {
 	case "0", "false", "no":
 		return false, nil
 	}
-	return nil, &Error{Msg: "The argument is not a valid bool"}
+	return nil, RaiseError(arg, name)
 }
 
-func number(arg any, min, max *float64, isInt bool) (any, error) {
+func number(arg any, min, max *float64, isInt bool, name string) (any, error) {
+	if name == "" {
+		if isInt {
+			name = "int"
+		} else {
+			name = "float"
+		}
+	}
 	s, err := StrippedStringNotEmpty(arg)
 	if err != nil {
-		return nil, err
+		return nil, RaiseError(arg, name)
 	}
 	str := s.(string)
 	if isInt {
@@ -97,26 +149,26 @@ func number(arg any, min, max *float64, isInt bool) (any, error) {
 			n, perr = strconv.ParseInt(str, 10, 64)
 		}
 		if perr != nil {
-			return nil, RaiseError(arg, "int")
+			return nil, RaiseError(arg, name)
 		}
 		f := float64(n)
 		if min != nil && f < *min {
-			return nil, &Error{Msg: fmt.Sprintf("The argument '%d' must be greater or equal than %v", n, *min)}
+			return nil, &Error{Msg: fmt.Sprintf("The argument '%d' must be %s and greater or equial than %v", n, name, *min)}
 		}
 		if max != nil && f > *max {
-			return nil, &Error{Msg: fmt.Sprintf("The argument '%d' must be lesser or equal then %v", n, *max)}
+			return nil, &Error{Msg: fmt.Sprintf("The argument '%d' must be %s and lesser or equal then %v", n, name, *max)}
 		}
 		return int(n), nil
 	}
 	f, perr := strconv.ParseFloat(str, 64)
 	if perr != nil {
-		return nil, RaiseError(arg, "float")
+		return nil, RaiseError(arg, name)
 	}
 	if min != nil && f < *min {
-		return nil, &Error{Msg: fmt.Sprintf("The argument '%v' must be greater or equal than %v", f, *min)}
+		return nil, &Error{Msg: fmt.Sprintf("The argument '%v' must be %s and greater or equial than %v", f, name, *min)}
 	}
 	if max != nil && f > *max {
-		return nil, &Error{Msg: fmt.Sprintf("The argument '%v' must be lesser or equal then %v", f, *max)}
+		return nil, &Error{Msg: fmt.Sprintf("The argument '%v' must be %s and lesser or equal then %v", f, name, *max)}
 	}
 	return f, nil
 }
@@ -125,25 +177,25 @@ func fptr(v float64) *float64 { return &v }
 
 // NumberInt is valid_number(type=int) with optional bounds.
 func NumberInt(min, max *float64) Coercer {
-	return func(arg any) (any, error) { return number(arg, min, max, true) }
+	return func(arg any) (any, error) { return number(arg, min, max, true, "int") }
 }
 
 // NumberFloat is valid_number(type=float) with optional bounds.
 func NumberFloat(min, max *float64) Coercer {
-	return func(arg any) (any, error) { return number(arg, min, max, false) }
+	return func(arg any) (any, error) { return number(arg, min, max, false, "float") }
 }
 
 // IntF0 is valid_int_f0.
-func IntF0(arg any) (any, error) { return number(arg, fptr(0), nil, true) }
+func IntF0(arg any) (any, error) { return number(arg, fptr(0), nil, true, "int") }
 
 // IntF1 is valid_int_f1.
-func IntF1(arg any) (any, error) { return number(arg, fptr(1), nil, true) }
+func IntF1(arg any) (any, error) { return number(arg, fptr(1), nil, true, "int") }
 
 // FloatF0 is valid_float_f0.
-func FloatF0(arg any) (any, error) { return number(arg, fptr(0), nil, false) }
+func FloatF0(arg any) (any, error) { return number(arg, fptr(0), nil, false, "float") }
 
 // FloatF01 is valid_float_f01.
-func FloatF01(arg any) (any, error) { return number(arg, fptr(0.1), nil, false) }
+func FloatF01(arg any) (any, error) { return number(arg, fptr(0.1), nil, false, "float") }
 
 var splitRe = regexp.MustCompile(`[,\t ]+`)
 
@@ -175,14 +227,14 @@ func stringList(arg any, delim *regexp.Regexp, sub Coercer) ([]any, error) {
 		if sub == nil {
 			s, err := StrippedString(item)
 			if err != nil {
-				return nil, &Error{Msg: "Failed sub-validator on one of the item"}
+				return nil, &Error{Msg: "Failed sub-validator on one of the item of " + pyRepr(raw)}
 			}
 			out = append(out, s)
 			continue
 		}
 		val, err := sub(item)
 		if err != nil {
-			return nil, &Error{Msg: "Failed sub-validator on one of the item"}
+			return nil, &Error{Msg: "Failed sub-validator on one of the item of " + pyRepr(raw)}
 		}
 		out = append(out, val)
 	}
@@ -318,7 +370,7 @@ func filterPrintable(s, replace string, limit int) string {
 }
 
 // UnixMode is valid_unix_mode.
-func UnixMode(arg any) (any, error) { return number(arg, fptr(0), nil, true) }
+func UnixMode(arg any) (any, error) { return number(arg, fptr(0), nil, true, "int") }
 
 var optionsRe = regexp.MustCompile(`[,\t]+`)
 
@@ -358,7 +410,7 @@ func Passwd(arg any) (any, error) {
 }
 
 // Expire is valid_expire.
-func Expire(arg any) (any, error) { return number(arg, fptr(0), nil, true) }
+func Expire(arg any) (any, error) { return number(arg, fptr(0), nil, true, "expire") }
 
 var tokenRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 

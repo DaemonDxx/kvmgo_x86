@@ -132,6 +132,11 @@ func New(auth AuthChecker, logger *slog.Logger) *Server {
 		},
 	}
 	s.engine.Use(s.accessLog())
+	// aiohttp answers unknown routes with a plain-text 404. gin's default body
+	// ("404 page not found") differs, so the golden contract requires this.
+	s.engine.NoRoute(func(c *gin.Context) {
+		c.Data(http.StatusNotFound, "text/plain; charset=utf-8", []byte("404: Not Found"))
+	})
 	return s
 }
 

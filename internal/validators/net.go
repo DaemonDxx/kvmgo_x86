@@ -80,7 +80,7 @@ func Net(v4, v6 bool) Coercer {
 }
 
 // Port is valid_port.
-func Port(arg any) (any, error) { return number(arg, fptr(0), fptr(65535), true) }
+func Port(arg any) (any, error) { return number(arg, fptr(0), fptr(65535), true, "port") }
 
 // PortsList is valid_ports_list.
 func PortsList(arg any) (any, error) { return stringList(arg, splitRe, Port) }
@@ -114,9 +114,9 @@ func SSLCiphers(arg any) (any, error) {
 
 // TTYSpeed is valid_tty_speed.
 func TTYSpeed(arg any) (any, error) {
-	n, err := number(arg, nil, nil, true)
+	n, err := number(arg, nil, nil, true, "TTY speed")
 	if err != nil {
-		return nil, RaiseError(arg, "TTY speed")
+		return nil, err
 	}
 	switch n.(int) {
 	case 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200:
@@ -126,13 +126,13 @@ func TTYSpeed(arg any) (any, error) {
 }
 
 // GPIOPin is valid_gpio_pin.
-func GPIOPin(arg any) (any, error) { return number(arg, fptr(0), nil, true) }
+func GPIOPin(arg any) (any, error) { return number(arg, fptr(0), nil, true, "GPIO pin") }
 
 // GPIOPinOptional is valid_gpio_pin_optional.
-func GPIOPinOptional(arg any) (any, error) { return number(arg, fptr(-1), nil, true) }
+func GPIOPinOptional(arg any) (any, error) { return number(arg, fptr(-1), nil, true, "GPIO pin") }
 
 // OTGID is valid_otg_id.
-func OTGID(arg any) (any, error) { return number(arg, fptr(0), fptr(65535), true) }
+func OTGID(arg any) (any, error) { return number(arg, fptr(0), fptr(65535), true, "OTG ID") }
 
 // OTGEthernet is valid_otg_ethernet.
 func OTGEthernet(arg any) (any, error) {
@@ -157,10 +157,12 @@ func ATXButton(arg any) (any, error) {
 }
 
 // StreamQuality is valid_stream_quality.
-func StreamQuality(arg any) (any, error) { return number(arg, fptr(1), fptr(100), true) }
+func StreamQuality(arg any) (any, error) {
+	return number(arg, fptr(1), fptr(100), true, "stream quality")
+}
 
 // StreamFPS is valid_stream_fps.
-func StreamFPS(arg any) (any, error) { return number(arg, fptr(0), fptr(120), true) }
+func StreamFPS(arg any) (any, error) { return number(arg, fptr(0), fptr(120), true, "stream FPS") }
 
 // StreamResolution is valid_stream_resolution.
 func StreamResolution(arg any) (any, error) {
@@ -184,34 +186,37 @@ func StreamResolution(arg any) (any, error) {
 }
 
 // StreamH264Bitrate is valid_stream_h264_bitrate.
-func StreamH264Bitrate(arg any) (any, error) { return number(arg, fptr(25), fptr(20000), true) }
+func StreamH264Bitrate(arg any) (any, error) {
+	return number(arg, fptr(25), fptr(20000), true, "stream H264 bitrate")
+}
 
 // StreamH264GOP is valid_stream_h264_gop.
-func StreamH264GOP(arg any) (any, error) { return number(arg, fptr(0), fptr(60), true) }
+func StreamH264GOP(arg any) (any, error) {
+	return number(arg, fptr(0), fptr(60), true, "stream H264 GOP")
+}
 
 // LogSeek is valid_log_seek.
-func LogSeek(arg any) (any, error) { return number(arg, fptr(0), nil, true) }
+func LogSeek(arg any) (any, error) { return number(arg, fptr(0), nil, true, "log seek") }
 
 // Alert is valid_alert.
 func Alert(arg any) (any, error) {
 	return checkReMatch(arg, "alert", `^[a-z_][a-z0-9_-]*$`, true, false, false)
 }
 
-// InfoFields is valid_info_fields.
+// InfoFields is valid_info_fields. An empty value is valid and yields an empty
+// list, matching Python's valid_string_list behaviour.
 func InfoFields(variants []string) Coercer {
+	sub := func(item any) (any, error) {
+		return checkStringInList(item, "info field", variants, true)
+	}
 	return func(arg any) (any, error) {
-		items, err := stringList(arg, splitRe, nil)
+		value, err := StrippedString(arg)
 		if err != nil {
 			return nil, err
 		}
-		out := make([]any, 0, len(items))
-		for _, item := range items {
-			val, err := checkStringInList(item, "info field", variants, true)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, val)
+		if value.(string) == "" {
+			return []any{}, nil
 		}
-		return out, nil
+		return stringList(arg, splitRe, sub)
 	}
 }

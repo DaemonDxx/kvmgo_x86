@@ -35,9 +35,9 @@ func HIDKey(arg any) (any, error) {
 
 // HIDMouseMove is valid_hid_mouse_move.
 func HIDMouseMove(arg any) (any, error) {
-	n, err := number(arg, nil, nil, true)
+	n, err := number(arg, nil, nil, true, "Mouse move")
 	if err != nil {
-		return nil, RaiseError(arg, "Mouse move")
+		return nil, err
 	}
 	return mouse.Normalize(n.(int)), nil
 }
@@ -56,9 +56,9 @@ func HIDMouseButton(arg any) (any, error) {
 
 // HIDMouseDelta is valid_hid_mouse_delta.
 func HIDMouseDelta(arg any) (any, error) {
-	n, err := number(arg, nil, nil, true)
+	n, err := number(arg, nil, nil, true, "Mouse delta")
 	if err != nil {
-		return nil, RaiseError(arg, "Mouse delta")
+		return nil, err
 	}
 	return mouse.NormalizeDelta(n.(int)), nil
 }
@@ -216,5 +216,5 @@ func SwitchColor(allowDefault bool) Coercer {
 
 // SwitchAtxClickDelay is valid_switch_atx_click_delay.
 func SwitchAtxClickDelay(arg any) (any, error) {
-	return number(arg, fptr(0), fptr(10), false)
+	return number(arg, fptr(0), fptr(10), false, "switch ATX click delay")
 }

@@ -75,8 +75,12 @@ func (api *AuthApi) login(c *gin.Context) error {
 		return htserver.ErrForbidden
 	}
 	if redirect != "" {
-		htserver.SetHTTPOnlyCookie(c, htserver.AuthCookieName, token)
-		c.Redirect(http.StatusFound, redirect)
+		// Python raises aiohttp's HTTPFound with the token cookie. aiohttp's
+		// set_cookie defaults are Path=/ only (no HttpOnly/SameSite), and the
+		// body is "302: Found".
+		c.SetCookie(htserver.AuthCookieName, token, 0, "/", "", false, false)
+		c.Header("Location", redirect)
+		c.Data(http.StatusFound, "text/plain; charset=utf-8", []byte("302: Found"))
 		return nil
 	}
 	htserver.WriteJSONSetCookies(c, nil, map[string]string{htserver.AuthCookieName: token})
