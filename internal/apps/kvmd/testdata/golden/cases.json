@@ -85,6 +85,31 @@
           "path": "/hid/events/send_key?key=Nope"
         },
         {
+          "name": "atx",
+          "method": "GET",
+          "path": "/atx"
+        },
+        {
+          "name": "atx-power-on",
+          "method": "POST",
+          "path": "/atx/power?action=on"
+        },
+        {
+          "name": "atx-power-bad-action",
+          "method": "POST",
+          "path": "/atx/power?action=nope"
+        },
+        {
+          "name": "atx-click",
+          "method": "POST",
+          "path": "/atx/click?button=power"
+        },
+        {
+          "name": "atx-click-bad-button",
+          "method": "POST",
+          "path": "/atx/click?button=nope"
+        },
+        {
           "name": "info-default",
           "method": "GET",
           "path": "/info"
@@ -208,6 +233,7 @@
           "loop",
           "hid",
           "hid_keymaps",
+          "atx",
           "info",
           "streamer",
           "clients"

@@ -1,5 +1,20 @@
 {
     "events": {
+        "atx": {
+            "event": {
+                "acts": {
+                    "power": false,
+                    "reset": false
+                },
+                "busy": false,
+                "enabled": false,
+                "leds": {
+                    "hdd": false,
+                    "power": false
+                }
+            },
+            "event_type": "atx"
+        },
         "clients": {
             "event": {
                 "count": 0

@@ -37,6 +37,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/pikvm/pikvmgo/internal/config"
+	atxregistry "github.com/pikvm/pikvmgo/internal/plugins/atx/registry"
 	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
 	"github.com/pikvm/pikvmgo/internal/plugins/hid"
 	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
@@ -178,6 +179,8 @@ func goldenPluginOptions(section, name string) (config.Scheme, error) {
 		return authregistry.Options(section, name)
 	case "hid":
 		return hidregistry.Options(section, name)
+	case "atx":
+		return atxregistry.Options(section, name)
 	default:
 		return nil, fmt.Errorf("unknown plugin %q/%q", section, name)
 	}

@@ -1,0 +1,21 @@
+{
+    "body": {
+        "ok": true,
+        "result": {
+            "acts": {
+                "power": false,
+                "reset": false
+            },
+            "busy": false,
+            "enabled": false,
+            "leds": {
+                "hdd": false,
+                "power": false
+            }
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 200
+}
