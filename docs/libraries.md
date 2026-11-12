@@ -13,6 +13,7 @@
 | `github.com/gorilla/websocket` | WebSocket-сервер/клиент | зрелый, полный контроль над кадрами (нужен бинарный протокол) |
 | `go.bug.st/serial` | последовательный порт (PL2303HX/CH9329) | чистый Go, кроссплатформенный, таймауты, надёжный |
 | `golang.org/x/crypto` | bcrypt (htpasswd), позже ssh | официальный модуль |
+| `github.com/GehirnInc/crypt` | `crypt(3)` форматы htpasswd (`$6$`, `$5$`, `$apr1$`, `$1$`) | совместимость с Apache/`htpasswd` |
 | `github.com/pquerna/otp` | TOTP | стандарт для 2FA-кодов |
 | `github.com/fsnotify/fsnotify` | наблюдение за файлами | кроссплатформенная замена `inotify.py` |
 

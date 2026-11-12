@@ -19,7 +19,7 @@
   - [x] глубокое слияние (`merger`), схема `Option`/`Section`, `unpack_as`;
   - [x] валидаторы (`internal/validators`), тип hint'ов `HEX`/`OCT`/`INLINED_ITEMS`;
   - [ ] `patch_raw` (legacy-миграции: `wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`);
-  - [x] `patch_dynamic` для `kvmd.hid` (`ch9329`); [ ] для `auth`/`atx`/`msd`/`gpio`;
+  - [x] `patch_dynamic` для `kvmd.hid` (`ch9329`) и `kvmd.auth`; [ ] для `atx`/`msd`/`gpio`;
   - [x] dump-режим `-m` / `-M`.
 - [x] `internal/htserver`:
   - [x] Unix-сокет + `SO_PASSCRED` (на Linux), `chmod`, удаление старого сокета;
@@ -52,19 +52,21 @@ ping (покрыто `internal/htserver/htserver_test.go`).
   - [ ] `serial` (`_mcu` протокол) — как запасной/совместимый;
   - [ ] `otg`/`bt`/`spi` — заглушки/за build-тегами (P2).
 - [ ] `internal/plugins/atx` — через ugpio (сеть/USB-реле); `disabled`.
-- [ ] `internal/plugins/auth` — `htpasswd` (bcrypt), internal users, TOTP.
+- [x] `internal/plugins/auth` — `htpasswd` (LDAP salted SHA, `$6$`/`$5$`/`$apr1$`) и `forbidden`;
+  [ ] внешние бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`.
 - [x] `internal/apps/kvmd` — каркас демона и HID-подсистема:
-  - [ ] `AuthManager` (login/logout, токены, USC, TOTP);
+  - [x] `AuthManager` (login/logout, токены, expire/extend, USC, TOTP, `force_users`);
   - [ ] `InfoManager` (system/hw/meta);
   - [ ] `Streamer` — управление `ustreamer` (запуск/рестарт/параметры/состояние);
-  - [x] HTTP/WS-хендлеры `/hid*` и `/ws`; [ ] `/auth/*`, `/info`, `/atx*`, `/streamer*`.
+  - [x] HTTP/WS-хендлеры `/hid*`, `/ws` и `/auth/*`; [ ] `/info`, `/atx*`, `/streamer*`.
 - [x] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
 - [ ] Golden-тесты совместимости против Python-демона.
 
 **Готово, когда:** существующий фронтенд подключается, вводит клавиши/мышь через
 CH9329, видит состояние стрима и HID.
 
-**Статус:** HID-путь (CH9329 + WS-ввод + `/hid*` + broadcast) реализован и покрыт
+**Статус:** HID-путь (CH9329 + WS-ввод + `/hid*` + broadcast) и auth-слой
+(`/auth/*`, cookie-сессии, expire/extend, TOTP, USC) реализованы и покрыты
 unit/integration-тестами; остальные подсистемы Фазы 1 ещё в работе.
 
 ---
@@ -78,7 +80,7 @@ unit/integration-тестами; остальные подсистемы Фаз�
   - [ ] `info/fan`, `info/health`, `info/uptime`, `info/extras`;
   - [ ] `api/export` (Prometheus metrics);
   - [ ] `api/redfish` (root/atx/msd).
-- [ ] Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime`, `forbidden`.
+- [ ] Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime` (`forbidden` уже есть).
 - [ ] Раздел `/streamer/ocr` и `kvmd.ocr` — **исключены** (ADR-006).
 
 **Готово, когда:** достигнут паритет REST+WS API с Python-версией (кроме OCR),

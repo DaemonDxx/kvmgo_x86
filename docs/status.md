@@ -1,6 +1,6 @@
 # Статус реализации
 
-Актуально на момент завершения **Фазы 0** и HID-части **Фазы 1**.
+Актуально на момент завершения **Фазы 0**, HID-части и auth-слоя **Фазы 1**.
 
 ## Что уже реализовано
 
@@ -8,7 +8,7 @@
 |---|---|
 | `cmd/kvmd` | точка входа: флаги `--main-config`, `--legacy-auth-config`, `--override-dir`, `--override-config`, `-m`, `-M`, `--run`; загрузка/динамика конфига, запуск `internal/apps/kvmd` |
 | `cmd/genkeymap` | генератор `internal/keyboard/mappings.go` из `keymap.csv` |
-| `internal/config` | загрузка YAML, слияние (main + legacy auth + override.d + override), схема `Option`/`Scheme`/`Section`, `unpack_as`, валидаторы, dump `-m`/`-M`, `PatchDynamic` для `kvmd.hid` |
+| `internal/config` | загрузка YAML, слияние (main + legacy auth + override.d + override), схема `Option`/`Scheme`/`Section`, `unpack_as`, валидаторы, dump `-m`/`-M`, `PatchDynamic` для `kvmd.hid` и `kvmd.auth` |
 | `internal/validators` | базовые, пути, auth, сеть, железо, KVM, HID, ugpio, switch |
 | `internal/htserver` | Unix-сокет (+`SO_PASSCRED` на Linux), HTTP-роутинг, JSON-конверт, WS (текст/бинарь), heartbeat, broadcast, access-log |
 | `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, модификаторы |
@@ -16,7 +16,8 @@
 | `internal/plugins/hid` | интерфейс `BaseHid`, общий `Base`: диапазоны мыши, джитглер, ignore-keys, squash дельт, poll/trigger состояния |
 | `internal/plugins/hid/ch9329` | `Chip`/`ChipConnection` (кадры `57 AB …`, checksum, LED/ошибки), `Keyboard`, `Mouse`, `Plugin` (горутина + очередь команд + backoff) |
 | `internal/plugins/hid/registry` | выбор плагина по `kvmd.hid.type` и динамические опции |
-| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, broadcast `hid`, poll состояния |
+| `internal/plugins/auth` | `BaseAuthService`, `htpasswd` (SSHA-512/256, `$6$`/`$5$`/`$apr1$`/`$1$`, bcrypt), `forbidden`, реестр плагинов и динамические опции |
+| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/auth/*`, `AuthManager`, broadcast `hid`, poll состояния |
 | `internal/tools`, `internal/env`, `internal/logging`, `internal/aioproc`, `internal/aiotools` | базовые утилиты |
 | `internal/version` | версия `4.234` |
 | `docs/` | проектная документация |
@@ -36,15 +37,32 @@ WebSocket:
 - при подключении отправляются `loop`, `hid`, `hid_keymaps`; изменения состояния HID
   рассылаются как `{"event_type":"hid", ...}`.
 
+### Auth
+
+Реализованы `AuthManager` и `AuthApi`:
+
+- `POST /auth/login` (form: `user`, `passwd`, `expire`, `redirect`), `POST /auth/logout`,
+  `GET /auth/check`;
+- cookie `auth_token` (`HttpOnly`, `SameSite=Strict`), редирект на `allow_redirects`;
+- цепочка проверки `X-KVMD-User`/`X-KVMD-Passwd` → cookie-токен → HTTP Basic → USC;
+- коды `401` (нет учётных данных) и `403` (неверные данные/истёкший токен);
+- сессии: глобальный `expire`, пользовательский `expire`, `extend` через открытый WS
+  (`start_ws_session`/`stop_ws_session` на `OnOpen`/`OnClose`);
+- TOTP: последние 6 цифр пароля, окно ±1, секрет из `kvmd.auth.totp.secret.file`;
+- internal/external бэкенды: `htpasswd` и `forbidden`, `force_users`, USC `uid → user`;
+- `patch_dynamic` подмешивает опции `kvmd.auth.internal` и `kvmd.auth.external`.
+
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/htclient` — HTTP/WS-клиент для межпроцессного общения.
 - `internal/fsnotify` — обёртка над `fsnotify` (аналог `inotify.py`).
 - `patch_raw` — legacy-миграции конфига (`wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`).
-- `patch_dynamic` для `auth`/`atx`/`msd`/`gpio` (сейчас только `kvmd.hid`).
+- `patch_dynamic` для `atx`/`msd`/`gpio` (сейчас `hid` и `auth`).
 - Применение hint'ов (`HEX`/`OCT`) и `INLINED_ITEMS` при дампе YAML.
 - Точный nginx-совместимый формат access-log.
-- Фаза 1: auth-менеджер, streamer, info, остальные HTTP/WS-API KVM.
+- Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime` (сейчас `htpasswd` и
+  `forbidden`).
+- Фаза 1: streamer, info, остальные HTTP/WS-API KVM.
 - HID-бэкенды `serial`/`_mcu`, `otg`, `bt`, `spi` (в рантайме пока не реализованы).
 
 ## Сборка и проверка
@@ -101,9 +119,13 @@ curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/hid/keymaps
 
 - На macOS `SO_PASSCRED` недоступен (заглушка в `listen_other.go`); USC-авторизация
   работает только на Linux.
+- Если файл TOTP-секрета отсутствует, TOTP считается выключенным (в Python это была
+  бы ошибка чтения); пустой файл также означает «TOTP выключен».
+- Внешние auth-бэкенды (`http`/`ldap`/`pam`/`radius`/`onetime`) пока не реализованы.
 - Access-log пока в упрощённом формате (метод/путь/статус/размер/длительность).
-- Динамические опции подмешиваются только для `kvmd.hid`; для `otg`/`serial`/`spi`/`bt`
-  используется общий набор HID-опций, а в рантайме поддерживается только `ch9329`.
+- Динамические опции подмешиваются для `kvmd.hid` и `kvmd.auth`; для
+  `otg`/`serial`/`spi`/`bt` используется общий набор HID-опций, а в рантайме
+  поддерживается только `ch9329`.
 - `POST /hid/print` использует минимальную встроенную US-раскладку, а не полный
   X11-keymap из `keymap.csv`/файла раскладки.
 - Роутер — `gin` (по решению заказчика): ~57 модулей в графе зависимостей, сборка
