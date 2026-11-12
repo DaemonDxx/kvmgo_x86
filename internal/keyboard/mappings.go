@@ -408,3 +408,292 @@ var WEB_TO_EVDEV = map[string]int{
 	"F18":             188, // KEY_F18
 	"F19":             189, // KEY_F19
 }
+
+// AT1_TO_EVDEV maps PS/2 (AT1) scan codes to evdev key codes.
+var AT1_TO_EVDEV = map[int]int{
+	1:     1,   // KEY_ESC
+	2:     2,   // KEY_1
+	3:     3,   // KEY_2
+	4:     4,   // KEY_3
+	5:     5,   // KEY_4
+	6:     6,   // KEY_5
+	7:     7,   // KEY_6
+	8:     8,   // KEY_7
+	9:     9,   // KEY_8
+	10:    10,  // KEY_9
+	11:    11,  // KEY_0
+	12:    12,  // KEY_MINUS
+	13:    13,  // KEY_EQUAL
+	14:    14,  // KEY_BACKSPACE
+	15:    15,  // KEY_TAB
+	16:    16,  // KEY_Q
+	17:    17,  // KEY_W
+	18:    18,  // KEY_E
+	19:    19,  // KEY_R
+	20:    20,  // KEY_T
+	21:    21,  // KEY_Y
+	22:    22,  // KEY_U
+	23:    23,  // KEY_I
+	24:    24,  // KEY_O
+	25:    25,  // KEY_P
+	26:    26,  // KEY_LEFTBRACE
+	27:    27,  // KEY_RIGHTBRACE
+	28:    28,  // KEY_ENTER
+	29:    29,  // KEY_LEFTCTRL
+	30:    30,  // KEY_A
+	31:    31,  // KEY_S
+	32:    32,  // KEY_D
+	33:    33,  // KEY_F
+	34:    34,  // KEY_G
+	35:    35,  // KEY_H
+	36:    36,  // KEY_J
+	37:    37,  // KEY_K
+	38:    38,  // KEY_L
+	39:    39,  // KEY_SEMICOLON
+	40:    40,  // KEY_APOSTROPHE
+	41:    41,  // KEY_GRAVE
+	42:    42,  // KEY_LEFTSHIFT
+	43:    43,  // KEY_BACKSLASH
+	44:    44,  // KEY_Z
+	45:    45,  // KEY_X
+	46:    46,  // KEY_C
+	47:    47,  // KEY_V
+	48:    48,  // KEY_B
+	49:    49,  // KEY_N
+	50:    50,  // KEY_M
+	51:    51,  // KEY_COMMA
+	52:    52,  // KEY_DOT
+	53:    53,  // KEY_SLASH
+	54:    54,  // KEY_RIGHTSHIFT
+	55:    55,  // KEY_KPASTERISK
+	56:    56,  // KEY_LEFTALT
+	57:    57,  // KEY_SPACE
+	58:    58,  // KEY_CAPSLOCK
+	59:    59,  // KEY_F1
+	60:    60,  // KEY_F2
+	61:    61,  // KEY_F3
+	62:    62,  // KEY_F4
+	63:    63,  // KEY_F5
+	64:    64,  // KEY_F6
+	65:    65,  // KEY_F7
+	66:    66,  // KEY_F8
+	67:    67,  // KEY_F9
+	68:    68,  // KEY_F10
+	69:    69,  // KEY_NUMLOCK
+	70:    70,  // KEY_SCROLLLOCK
+	71:    71,  // KEY_KP7
+	72:    72,  // KEY_KP8
+	73:    73,  // KEY_KP9
+	74:    74,  // KEY_KPMINUS
+	75:    75,  // KEY_KP4
+	76:    76,  // KEY_KP5
+	77:    77,  // KEY_KP6
+	78:    78,  // KEY_KPPLUS
+	79:    79,  // KEY_KP1
+	80:    80,  // KEY_KP2
+	81:    81,  // KEY_KP3
+	82:    82,  // KEY_KP0
+	83:    83,  // KEY_KPDOT
+	84:    99,  // KEY_SYSRQ
+	85:    186, // KEY_F16
+	86:    86,  // KEY_102ND
+	87:    87,  // KEY_F11
+	88:    88,  // KEY_F12
+	90:    190, // KEY_F20
+	93:    183, // KEY_F13
+	94:    184, // KEY_F14
+	95:    185, // KEY_F15
+	109:   193, // KEY_F23
+	111:   194, // KEY_F24
+	112:   90,  // KEY_KATAKANA
+	115:   89,  // KEY_RO
+	116:   191, // KEY_F21
+	121:   92,  // KEY_HENKAN
+	123:   94,  // KEY_MUHENKAN
+	125:   124, // KEY_YEN
+	57347: 187, // KEY_F17
+	57348: 189, // KEY_F19
+	57372: 96,  // KEY_KPENTER
+	57373: 97,  // KEY_RIGHTCTRL
+	57376: 113, // KEY_MUTE
+	57390: 114, // KEY_VOLUMEDOWN
+	57392: 115, // KEY_VOLUMEUP
+	57397: 98,  // KEY_KPSLASH
+	57400: 100, // KEY_RIGHTALT
+	57414: 119, // KEY_PAUSE
+	57415: 102, // KEY_HOME
+	57416: 103, // KEY_UP
+	57417: 104, // KEY_PAGEUP
+	57419: 105, // KEY_LEFT
+	57421: 106, // KEY_RIGHT
+	57423: 107, // KEY_END
+	57424: 108, // KEY_DOWN
+	57425: 109, // KEY_PAGEDOWN
+	57426: 110, // KEY_INSERT
+	57427: 111, // KEY_DELETE
+	57435: 125, // KEY_LEFTMETA
+	57436: 126, // KEY_RIGHTMETA
+	57437: 127, // KEY_CONTEXT_MENU
+	57438: 116, // KEY_POWER
+	57463: 188, // KEY_F18
+	57465: 192, // KEY_F22
+}
+
+// X11_TO_AT1 maps X11 keysyms to the built-in AT1 layout.
+var X11_TO_AT1 = map[int]At1Key{
+	0x20:       {Code: 57, Shift: false},    // XK_space
+	0x21:       {Code: 2, Shift: true},      // XK_exclam
+	0x22:       {Code: 40, Shift: true},     // XK_quotedbl
+	0x23:       {Code: 4, Shift: true},      // XK_numbersign
+	0x24:       {Code: 5, Shift: true},      // XK_dollar
+	0x25:       {Code: 6, Shift: true},      // XK_percent
+	0x26:       {Code: 8, Shift: true},      // XK_ampersand
+	0x27:       {Code: 40, Shift: false},    // XK_apostrophe
+	0x28:       {Code: 10, Shift: true},     // XK_parenleft
+	0x29:       {Code: 11, Shift: true},     // XK_parenright
+	0x2A:       {Code: 9, Shift: true},      // XK_asterisk
+	0x2B:       {Code: 13, Shift: true},     // XK_plus
+	0x2C:       {Code: 51, Shift: false},    // XK_comma
+	0x2D:       {Code: 12, Shift: false},    // XK_minus
+	0x2E:       {Code: 52, Shift: false},    // XK_period
+	0x2F:       {Code: 53, Shift: false},    // XK_slash
+	0x30:       {Code: 11, Shift: false},    // XK_0
+	0x31:       {Code: 2, Shift: false},     // XK_1
+	0x32:       {Code: 3, Shift: false},     // XK_2
+	0x33:       {Code: 4, Shift: false},     // XK_3
+	0x34:       {Code: 5, Shift: false},     // XK_4
+	0x35:       {Code: 6, Shift: false},     // XK_5
+	0x36:       {Code: 7, Shift: false},     // XK_6
+	0x37:       {Code: 8, Shift: false},     // XK_7
+	0x38:       {Code: 9, Shift: false},     // XK_8
+	0x39:       {Code: 10, Shift: false},    // XK_9
+	0x3A:       {Code: 39, Shift: true},     // XK_colon
+	0x3B:       {Code: 39, Shift: false},    // XK_semicolon
+	0x3C:       {Code: 51, Shift: true},     // XK_less
+	0x3D:       {Code: 13, Shift: false},    // XK_equal
+	0x3E:       {Code: 52, Shift: true},     // XK_greater
+	0x3F:       {Code: 53, Shift: true},     // XK_question
+	0x40:       {Code: 3, Shift: true},      // XK_at
+	0x41:       {Code: 30, Shift: true},     // XK_A
+	0x42:       {Code: 48, Shift: true},     // XK_B
+	0x43:       {Code: 46, Shift: true},     // XK_C
+	0x44:       {Code: 32, Shift: true},     // XK_D
+	0x45:       {Code: 18, Shift: true},     // XK_E
+	0x46:       {Code: 33, Shift: true},     // XK_F
+	0x47:       {Code: 34, Shift: true},     // XK_G
+	0x48:       {Code: 35, Shift: true},     // XK_H
+	0x49:       {Code: 23, Shift: true},     // XK_I
+	0x4A:       {Code: 36, Shift: true},     // XK_J
+	0x4B:       {Code: 37, Shift: true},     // XK_K
+	0x4C:       {Code: 38, Shift: true},     // XK_L
+	0x4D:       {Code: 50, Shift: true},     // XK_M
+	0x4E:       {Code: 49, Shift: true},     // XK_N
+	0x4F:       {Code: 24, Shift: true},     // XK_O
+	0x50:       {Code: 25, Shift: true},     // XK_P
+	0x51:       {Code: 16, Shift: true},     // XK_Q
+	0x52:       {Code: 19, Shift: true},     // XK_R
+	0x53:       {Code: 31, Shift: true},     // XK_S
+	0x54:       {Code: 20, Shift: true},     // XK_T
+	0x55:       {Code: 22, Shift: true},     // XK_U
+	0x56:       {Code: 47, Shift: true},     // XK_V
+	0x57:       {Code: 17, Shift: true},     // XK_W
+	0x58:       {Code: 45, Shift: true},     // XK_X
+	0x59:       {Code: 21, Shift: true},     // XK_Y
+	0x5A:       {Code: 44, Shift: true},     // XK_Z
+	0x5B:       {Code: 26, Shift: false},    // XK_bracketleft
+	0x5C:       {Code: 43, Shift: false},    // XK_backslash
+	0x5D:       {Code: 27, Shift: false},    // XK_bracketright
+	0x5E:       {Code: 7, Shift: true},      // XK_asciicircum
+	0x5F:       {Code: 12, Shift: true},     // XK_underscore
+	0x60:       {Code: 41, Shift: false},    // XK_grave
+	0x61:       {Code: 30, Shift: false},    // XK_a
+	0x62:       {Code: 48, Shift: false},    // XK_b
+	0x63:       {Code: 46, Shift: false},    // XK_c
+	0x64:       {Code: 32, Shift: false},    // XK_d
+	0x65:       {Code: 18, Shift: false},    // XK_e
+	0x66:       {Code: 33, Shift: false},    // XK_f
+	0x67:       {Code: 34, Shift: false},    // XK_g
+	0x68:       {Code: 35, Shift: false},    // XK_h
+	0x69:       {Code: 23, Shift: false},    // XK_i
+	0x6A:       {Code: 36, Shift: false},    // XK_j
+	0x6B:       {Code: 37, Shift: false},    // XK_k
+	0x6C:       {Code: 38, Shift: false},    // XK_l
+	0x6D:       {Code: 50, Shift: false},    // XK_m
+	0x6E:       {Code: 49, Shift: false},    // XK_n
+	0x6F:       {Code: 24, Shift: false},    // XK_o
+	0x70:       {Code: 25, Shift: false},    // XK_p
+	0x71:       {Code: 16, Shift: false},    // XK_q
+	0x72:       {Code: 19, Shift: false},    // XK_r
+	0x73:       {Code: 31, Shift: false},    // XK_s
+	0x74:       {Code: 20, Shift: false},    // XK_t
+	0x75:       {Code: 22, Shift: false},    // XK_u
+	0x76:       {Code: 47, Shift: false},    // XK_v
+	0x77:       {Code: 17, Shift: false},    // XK_w
+	0x78:       {Code: 45, Shift: false},    // XK_x
+	0x79:       {Code: 21, Shift: false},    // XK_y
+	0x7A:       {Code: 44, Shift: false},    // XK_z
+	0x7B:       {Code: 26, Shift: true},     // XK_braceleft
+	0x7C:       {Code: 43, Shift: true},     // XK_bar
+	0x7D:       {Code: 27, Shift: true},     // XK_braceright
+	0x7E:       {Code: 41, Shift: true},     // XK_asciitilde
+	0xD7:       {Code: 55, Shift: false},    // XK_multiply
+	0xFE03:     {Code: 57400, Shift: false}, // XK_ISO_Level3_Shift
+	0xFF08:     {Code: 14, Shift: false},    // XK_BackSpace
+	0xFF09:     {Code: 15, Shift: false},    // XK_Tab
+	0xFF0D:     {Code: 28, Shift: false},    // XK_Return
+	0xFF13:     {Code: 57414, Shift: false}, // XK_Pause
+	0xFF14:     {Code: 70, Shift: false},    // XK_Scroll_Lock
+	0xFF15:     {Code: 84, Shift: false},    // XK_Sys_Req
+	0xFF1B:     {Code: 1, Shift: false},     // XK_Escape
+	0xFF50:     {Code: 57415, Shift: false}, // XK_Home
+	0xFF51:     {Code: 57419, Shift: false}, // XK_Left
+	0xFF52:     {Code: 57416, Shift: false}, // XK_Up
+	0xFF53:     {Code: 57421, Shift: false}, // XK_Right
+	0xFF54:     {Code: 57424, Shift: false}, // XK_Down
+	0xFF55:     {Code: 57417, Shift: false}, // XK_Page_Up
+	0xFF56:     {Code: 57425, Shift: false}, // XK_Page_Down
+	0xFF57:     {Code: 57423, Shift: false}, // XK_End
+	0xFF63:     {Code: 57426, Shift: false}, // XK_Insert
+	0xFF67:     {Code: 57437, Shift: false}, // XK_Menu
+	0xFF7F:     {Code: 69, Shift: false},    // XK_Num_Lock
+	0xFF8D:     {Code: 57372, Shift: false}, // XK_KP_Enter
+	0xFFAB:     {Code: 78, Shift: false},    // XK_KP_Add
+	0xFFAD:     {Code: 74, Shift: false},    // XK_KP_Subtract
+	0xFFAE:     {Code: 83, Shift: false},    // XK_KP_Decimal
+	0xFFAF:     {Code: 57397, Shift: false}, // XK_KP_Divide
+	0xFFB0:     {Code: 82, Shift: false},    // XK_KP_0
+	0xFFB1:     {Code: 79, Shift: false},    // XK_KP_1
+	0xFFB2:     {Code: 80, Shift: false},    // XK_KP_2
+	0xFFB3:     {Code: 81, Shift: false},    // XK_KP_3
+	0xFFB4:     {Code: 75, Shift: false},    // XK_KP_4
+	0xFFB5:     {Code: 76, Shift: false},    // XK_KP_5
+	0xFFB6:     {Code: 77, Shift: false},    // XK_KP_6
+	0xFFB7:     {Code: 71, Shift: false},    // XK_KP_7
+	0xFFB8:     {Code: 72, Shift: false},    // XK_KP_8
+	0xFFB9:     {Code: 73, Shift: false},    // XK_KP_9
+	0xFFBE:     {Code: 59, Shift: false},    // XK_F1
+	0xFFBF:     {Code: 60, Shift: false},    // XK_F2
+	0xFFC0:     {Code: 61, Shift: false},    // XK_F3
+	0xFFC1:     {Code: 62, Shift: false},    // XK_F4
+	0xFFC2:     {Code: 63, Shift: false},    // XK_F5
+	0xFFC3:     {Code: 64, Shift: false},    // XK_F6
+	0xFFC4:     {Code: 65, Shift: false},    // XK_F7
+	0xFFC5:     {Code: 66, Shift: false},    // XK_F8
+	0xFFC6:     {Code: 67, Shift: false},    // XK_F9
+	0xFFC7:     {Code: 68, Shift: false},    // XK_F10
+	0xFFC8:     {Code: 87, Shift: false},    // XK_F11
+	0xFFC9:     {Code: 88, Shift: false},    // XK_F12
+	0xFFE1:     {Code: 42, Shift: false},    // XK_Shift_L
+	0xFFE2:     {Code: 54, Shift: false},    // XK_Shift_R
+	0xFFE3:     {Code: 29, Shift: false},    // XK_Control_L
+	0xFFE4:     {Code: 57373, Shift: false}, // XK_Control_R
+	0xFFE5:     {Code: 58, Shift: false},    // XK_Caps_Lock
+	0xFFE7:     {Code: 57435, Shift: false}, // XK_Meta_L
+	0xFFE8:     {Code: 57436, Shift: false}, // XK_Meta_R
+	0xFFE9:     {Code: 56, Shift: false},    // XK_Alt_L
+	0xFFEA:     {Code: 57400, Shift: false}, // XK_Alt_R
+	0xFFEB:     {Code: 57435, Shift: false}, // XK_Super_L
+	0xFFEC:     {Code: 57436, Shift: false}, // XK_Super_R
+	0xFFFF:     {Code: 57427, Shift: false}, // XK_Delete
+	0x1008FF2F: {Code: 57438, Shift: false}, // XK_XF86_Sleep
+}

@@ -168,8 +168,29 @@ func (api *hidAPI) printText(c *gin.Context) (any, error) {
 		}
 		limit = parsed.(int)
 	}
-	if limit > 0 && len(text) > limit {
-		text = text[:limit]
+	if limit > 0 {
+		if runes := []rune(text); len(runes) > limit {
+			text = string(runes[:limit])
+		}
+	}
+
+	keymapName, hasKeymap := c.GetQuery("keymap")
+	if !hasKeymap {
+		keymapName = filepath.Base(api.keymapPath)
+	}
+	parsed, err := validators.PrintableFilename(keymapName)
+	if err != nil {
+		return nil, err
+	}
+	keymapName = parsed.(string)
+	path := filepath.Join(filepath.Dir(api.keymapPath), keymapName)
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, validators.RaiseError(keymapName, "keymap")
+	}
+	symmap, err := keyboard.BuildSymmapCached(path)
+	if err != nil {
+		return nil, validators.RaiseError(keymapName, "keymap")
 	}
 
 	delay := 0.0
@@ -190,7 +211,12 @@ func (api *hidAPI) printText(c *gin.Context) (any, error) {
 		delay = parsed.(float64)
 	}
 
-	api.hid.SendKeyEvents(textToKeyEvents(text), true, time.Duration(delay*float64(time.Second)))
+	rawEvents := keyboard.TextToKeyEvents(text, symmap)
+	events := make([]hid.KeyEvent, len(rawEvents))
+	for i, event := range rawEvents {
+		events[i] = hid.KeyEvent{Key: event.Key, State: event.State}
+	}
+	api.hid.SendKeyEvents(events, true, time.Duration(delay*float64(time.Second)))
 	return map[string]any{}, nil
 }
 

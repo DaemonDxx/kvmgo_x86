@@ -55,14 +55,35 @@ type keymapRow struct {
 	mcuCode   int
 	usbCode   int
 	usbIsMod  bool
+	at1Code   int
+	x11Keys   []x11Key
+}
+
+type x11Key struct {
+	code  int
+	name  string
+	shift bool
 }
 
 func main() {
 	csvPath := flag.String("csv", "keymap.csv", "path to keymap.csv")
+	keysymsPath := flag.String("keysyms", "keysyms.csv", "path to keysyms.csv (X11 keysym names)")
+	unicodePath := flag.String("unicode", "keysym_unicode.csv", "path to keysym_unicode.csv (Unicode to keysym)")
 	outPath := flag.String("out", "internal/keyboard/mappings.go", "output Go file")
+	keysymsOutPath := flag.String("keysyms-out", "internal/keyboard/keysyms.go", "output Go file with keysym tables")
 	flag.Parse()
 
-	rows, err := readKeymap(*csvPath)
+	keysyms, err := readKeysyms(*keysymsPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "genkeymap:", err)
+		os.Exit(1)
+	}
+	unicodeKeysyms, err := readUnicodeKeysyms(*unicodePath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "genkeymap:", err)
+		os.Exit(1)
+	}
+	rows, err := readKeymap(*csvPath, keysyms)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "genkeymap:", err)
 		os.Exit(1)
@@ -71,10 +92,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "genkeymap:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("generated %s (%d keys)\n", *outPath, len(rows))
+	if err := writeKeysyms(*keysymsOutPath, keysyms, unicodeKeysyms); err != nil {
+		fmt.Fprintln(os.Stderr, "genkeymap:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("generated %s (%d keys) and %s (%d names)\n", *outPath, len(rows), *keysymsOutPath, len(keysyms))
 }
 
-func readKeymap(path string) ([]keymapRow, error) {
+func readKeymap(path string, keysyms map[string]int) ([]keymapRow, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -109,18 +134,115 @@ func readKeymap(path string) ([]keymapRow, error) {
 		if err != nil {
 			return nil, fmt.Errorf("row %d: bad usb_key: %w", i+2, err)
 		}
+		at1Code := 0
+		at1Raw := ""
+		if len(rec) > 5 {
+			at1Raw = strings.TrimSpace(rec[5])
+		}
+		if at1Raw != "" {
+			at1Code64, err := strconv.ParseInt(at1Raw, 0, 32)
+			if err != nil {
+				return nil, fmt.Errorf("row %d: bad at1_code: %w", i+2, err)
+			}
+			at1Code = int(at1Code64)
+		}
+		var x11Keys []x11Key
+		if len(rec) > 6 {
+			for _, name := range strings.Split(rec[6], ",") {
+				name = strings.TrimSpace(name)
+				if name == "" {
+					continue
+				}
+				shift := strings.HasPrefix(name, "^")
+				name = strings.TrimPrefix(name, "^")
+				shortName := strings.TrimPrefix(name, "XK_")
+				if strings.HasPrefix(shortName, "XF86_") {
+					shortName = "XF86" + shortName[5:]
+				}
+				code, ok := keysyms[shortName]
+				if !ok {
+					return nil, fmt.Errorf("row %d: unknown X11 keysym %q", i+2, name)
+				}
+				x11Keys = append(x11Keys, x11Key{code: code, name: name, shift: shift})
+			}
+		}
 		rows = append(rows, keymapRow{
 			webName:   strings.TrimSpace(strings.TrimPrefix(rec[0], "\ufeff")),
 			evdevName: evdevName,
 			mcuCode:   mcu,
 			usbCode:   int(usbCode),
 			usbIsMod:  isMod,
+			at1Code:   at1Code,
+			x11Keys:   x11Keys,
 		})
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		return rows[i].mcuCode < rows[j].mcuCode
 	})
 	return rows, nil
+}
+
+func readKeysyms(path string) (map[string]int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	r := csv.NewReader(f)
+	records, err := r.ReadAll()
+	if err != nil {
+		return nil, err
+	}
+	keysyms := make(map[string]int, len(records))
+	for i, rec := range records {
+		if i == 0 && len(rec) > 0 && strings.EqualFold(strings.TrimSpace(rec[0]), "name") {
+			continue
+		}
+		if len(rec) < 2 {
+			continue
+		}
+		name := strings.TrimSpace(rec[0])
+		code, err := strconv.ParseInt(strings.TrimSpace(rec[1]), 0, 32)
+		if err != nil {
+			return nil, fmt.Errorf("keysyms row %d: bad code: %w", i+1, err)
+		}
+		keysyms[name] = int(code)
+	}
+	return keysyms, nil
+}
+
+func readUnicodeKeysyms(path string) (map[uint32]int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	r := csv.NewReader(f)
+	records, err := r.ReadAll()
+	if err != nil {
+		return nil, err
+	}
+	table := make(map[uint32]int, len(records))
+	for i, rec := range records {
+		if i == 0 {
+			continue
+		}
+		if len(rec) < 2 {
+			continue
+		}
+		ucs, err := strconv.ParseUint(strings.TrimSpace(rec[0]), 0, 32)
+		if err != nil {
+			return nil, fmt.Errorf("unicode keysyms row %d: bad UCS: %w", i+1, err)
+		}
+		keysym, err := strconv.ParseInt(strings.TrimSpace(rec[1]), 0, 32)
+		if err != nil {
+			return nil, fmt.Errorf("unicode keysyms row %d: bad keysym: %w", i+1, err)
+		}
+		if _, exists := table[uint32(ucs)]; !exists {
+			table[uint32(ucs)] = int(keysym)
+		}
+	}
+	return table, nil
 }
 
 func writeMappings(path string, rows []keymapRow) error {
@@ -159,11 +281,94 @@ func writeMappings(path string, rows []keymapRow) error {
 	for _, row := range rows {
 		fmt.Fprintf(&b, "\t%q: %d, // %s\n", row.webName, evdevCodes[row.evdevName], row.evdevName)
 	}
+	b.WriteString("}\n\n")
+
+	at1Rows := make([]keymapRow, 0, len(rows))
+	for _, row := range rows {
+		if row.at1Code != 0 {
+			at1Rows = append(at1Rows, row)
+		}
+	}
+	sort.Slice(at1Rows, func(i, j int) bool {
+		return at1Rows[i].at1Code < at1Rows[j].at1Code
+	})
+	b.WriteString("// AT1_TO_EVDEV maps PS/2 (AT1) scan codes to evdev key codes.\n")
+	b.WriteString("var AT1_TO_EVDEV = map[int]int{\n")
+	for _, row := range at1Rows {
+		fmt.Fprintf(&b, "\t%d: %d, // %s\n", row.at1Code, evdevCodes[row.evdevName], row.evdevName)
+	}
+	b.WriteString("}\n\n")
+
+	type x11Row struct {
+		code  int
+		name  string
+		shift bool
+		at1   int
+	}
+	var x11Rows []x11Row
+	for _, row := range at1Rows {
+		for _, key := range row.x11Keys {
+			x11Rows = append(x11Rows, x11Row{code: key.code, name: key.name, shift: key.shift, at1: row.at1Code})
+		}
+	}
+	sort.Slice(x11Rows, func(i, j int) bool {
+		if x11Rows[i].code != x11Rows[j].code {
+			return x11Rows[i].code < x11Rows[j].code
+		}
+		return x11Rows[i].shift && !x11Rows[j].shift
+	})
+	b.WriteString("// X11_TO_AT1 maps X11 keysyms to the built-in AT1 layout.\n")
+	b.WriteString("var X11_TO_AT1 = map[int]At1Key{\n")
+	seen := map[int]string{}
+	for _, row := range x11Rows {
+		if previous, exists := seen[row.code]; exists {
+			return fmt.Errorf("duplicate X11 keysym %q (0x%X), previous %q", row.name, row.code, previous)
+		}
+		seen[row.code] = row.name
+		fmt.Fprintf(&b, "\t0x%X: {Code: %d, Shift: %t}, // %s\n", row.code, row.at1, row.shift, row.name)
+	}
 	b.WriteString("}\n")
 
 	src, err := format.Source([]byte(b.String()))
 	if err != nil {
 		return fmt.Errorf("formatting generated source: %w", err)
+	}
+	return os.WriteFile(path, src, 0o644)
+}
+
+func writeKeysyms(path string, keysyms map[string]int, unicodeKeysyms map[uint32]int) error {
+	var b strings.Builder
+	b.WriteString("// Code generated by cmd/genkeymap from keysyms.csv and keysym_unicode.csv. DO NOT EDIT.\n\n")
+	b.WriteString("package keyboard\n\n")
+
+	b.WriteString("// KeysymNames maps short X11 keysym names (without the XK_ prefix) to codes.\n")
+	b.WriteString("var KeysymNames = map[string]int{\n")
+	names := make([]string, 0, len(keysyms))
+	for name := range keysyms {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		fmt.Fprintf(&b, "\t%q: 0x%X,\n", name, keysyms[name])
+	}
+	b.WriteString("}\n\n")
+
+	b.WriteString("// unicodeKeysyms maps Unicode code points to legacy X11 keysyms, the\n")
+	b.WriteString("// non-deprecated part of libxkbcommon's keysymtab.\n")
+	b.WriteString("var unicodeKeysyms = map[uint32]int{\n")
+	ucs := make([]uint32, 0, len(unicodeKeysyms))
+	for code := range unicodeKeysyms {
+		ucs = append(ucs, code)
+	}
+	sort.Slice(ucs, func(i, j int) bool { return ucs[i] < ucs[j] })
+	for _, code := range ucs {
+		fmt.Fprintf(&b, "\t0x%X: 0x%X,\n", code, unicodeKeysyms[code])
+	}
+	b.WriteString("}\n")
+
+	src, err := format.Source([]byte(b.String()))
+	if err != nil {
+		return fmt.Errorf("formatting generated keysyms: %w", err)
 	}
 	return os.WriteFile(path, src, 0o644)
 }

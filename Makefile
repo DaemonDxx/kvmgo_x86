@@ -19,7 +19,7 @@ build:
 	done
 
 gen:
-	go run ./cmd/genkeymap -csv keymap.csv -out internal/keyboard/mappings.go
+	go run ./cmd/genkeymap -csv keymap.csv -keysyms keysyms.csv -unicode keysym_unicode.csv -out internal/keyboard/mappings.go -keysyms-out internal/keyboard/keysyms.go
 
 test:
 	go test ./...
