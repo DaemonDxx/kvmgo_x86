@@ -763,7 +763,10 @@ func TestLiveAuth(t *testing.T) {
 	bad := auth
 	switch auth.mode {
 	case "vncauth":
-		bad.vncPass = auth.vncPass + "-wrong"
+		// VNCAuth uses only the first 8 bytes of the password. Change the
+		// beginning, otherwise appending "-wrong" would produce the same DES
+		// key for an already 8-byte-long password.
+		bad.vncPass = "!" + auth.vncPass
 	case "vencrypt", "x509":
 		bad.pass = auth.pass + "-wrong"
 	default:
