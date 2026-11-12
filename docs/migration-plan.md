@@ -24,10 +24,10 @@
 - [x] `internal/htserver`:
   - [x] Unix-сокет + `SO_PASSCRED` (на Linux), `chmod`, удаление старого сокета;
   - [x] реестр `(method, path, authRequired, allowUSC, handler)` + мидлвари;
-  - [x] JSON-конверт `{"ok","result"}` / `{"error","error_msg"}`;
+  - [x] JSON-конверт `{"ok","result"}` / `{"ok":false,"result":{"error","error_msg"}}`;
   - [x] WS: текстовые события и бинарные кадры, heartbeat, broadcast;
   - [x] access-log (упрощённый формат; точный nginx-формат — позже).
-- [ ] `internal/htclient` — WS/HTTP-клиент (замена `clients/`).
+- [x] `internal/htclient` — WS/HTTP-клиент (замена `clients/`).
 - [x] `internal/{logging,aioproc,aiotools,tools,env}`; [ ] `fsnotify`.
 - [x] `internal/keyboard` — генератор `cmd/genkeymap` из `keymap.csv` + `KEYMAP`/`WEB_TO_EVDEV`.
 - [x] `cmd/kvmd` — точка входа: парсинг аргументов, загрузка конфига, `--run`, `-m`/`-M`.

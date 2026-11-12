@@ -12,6 +12,7 @@
 | `internal/config` | загрузка YAML, слияние (main + legacy auth + override.d + override), схема `Option`/`Scheme`/`Section`, `unpack_as`, валидаторы, dump `-m`/`-M`, `PatchDynamic` для `kvmd.hid` и `kvmd.auth` |
 | `internal/validators` | базовые, пути, auth, сеть, железо, KVM, HID, ugpio, switch |
 | `internal/htserver` | Unix-сокет (+`SO_PASSCRED` на Linux), HTTP-роутинг, JSON-конверт, WS (текст/бинарь), heartbeat, broadcast, access-log |
+| `internal/htclient` | HTTP/WS-клиент поверх Unix-сокетов: User-Agent, конверт ошибок, `GetResult`/`PostResult`, JSON-события и бинарные кадры |
 | `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, модификаторы |
 | `internal/mouse` | диапазоны, кнопки, нормализация |
 | `internal/plugins/hid` | интерфейс `BaseHid`, общий `Base`: диапазоны мыши, джитглер, ignore-keys, squash дельт, poll/trigger состояния |
@@ -70,7 +71,6 @@ WebSocket:
 
 ## Ещё не реализовано (следующие шаги)
 
-- `internal/htclient` — HTTP/WS-клиент для межпроцессного общения.
 - `internal/fsnotify` — обёртка над `fsnotify` (аналог `inotify.py`).
 - `patch_raw` — legacy-миграции конфига (`wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`).
 - `patch_dynamic` для `atx`/`msd`/`gpio` (сейчас `hid` и `auth`).
@@ -148,7 +148,7 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/info?legacy=0&fields=no
 - `POST /hid/print` использует минимальную встроенную US-раскладку, а не полный
   X11-keymap из `keymap.csv`/файла раскладки.
 - `info/fan` пока не подключается к `kvmd-fan.sock`: всегда `monitored=false`,
-  `state=null` (реальный клиент — после `htclient`).
+  `state=null` (`htclient` уже готов, подключение клиента — следующий шаг).
 - `info/extras` не читает systemd-статус: при наличии `daemon` выставляет
   `enabled=false`, `started=false`; `port` резолвится из конфига.
 - `info/health` считает `cpu.percent` по `/proc/stat` и память по `/proc/meminfo`
