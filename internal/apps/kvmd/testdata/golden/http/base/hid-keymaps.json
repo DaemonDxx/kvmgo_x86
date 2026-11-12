@@ -1,0 +1,18 @@
+{
+    "body": {
+        "ok": true,
+        "result": {
+            "keymaps": {
+                "available": [
+                    "en-us",
+                    "ru"
+                ],
+                "default": "en-us"
+            }
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 200
+}

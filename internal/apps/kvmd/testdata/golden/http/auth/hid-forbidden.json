@@ -1,0 +1,13 @@
+{
+    "body": {
+        "ok": false,
+        "result": {
+            "error": "ForbiddenError",
+            "error_msg": "Forbidden"
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 403
+}

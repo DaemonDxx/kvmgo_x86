@@ -1,0 +1,15 @@
+{
+    "body": {
+        "base64": "MzAyOiBGb3VuZA==",
+        "content_type": "text/plain; charset=utf-8",
+        "text": "302: Found"
+    },
+    "headers": {
+        "content-type": "text/plain; charset=utf-8",
+        "location": "/",
+        "set-cookie": [
+            "auth_token=<token>; Path=/"
+        ]
+    },
+    "status": 302
+}

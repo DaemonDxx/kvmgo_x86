@@ -1,0 +1,7 @@
+kvmd:
+    info:
+        hw:
+            ignore_past: true
+    streamer:
+        h264_bitrate:
+            default: 5000

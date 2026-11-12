@@ -1,0 +1,13 @@
+{
+    "body": {
+        "ok": false,
+        "result": {
+            "error": "ValidatorError",
+            "error_msg": "The argument 'maybe' is not a valid bool (['1', 'true', 'yes'] or ['0', 'false', 'no'])"
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 400
+}

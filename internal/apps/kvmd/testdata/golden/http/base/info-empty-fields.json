@@ -1,0 +1,96 @@
+{
+    "body": {
+        "ok": true,
+        "result": {
+            "auth": {
+                "enabled": false
+            },
+            "extras": null,
+            "fan": {
+                "monitored": false,
+                "state": null
+            },
+            "hw": {
+                "health": {
+                    "cpu": {
+                        "percent": "<number>"
+                    },
+                    "mem": {
+                        "available": "<number>",
+                        "percent": "<number>",
+                        "total": "<number>"
+                    },
+                    "temp": {
+                        "cpu": 42.0
+                    },
+                    "throttling": {
+                        "ignore_past": true,
+                        "parsed_flags": {
+                            "freq_capped": {
+                                "now": false,
+                                "past": false
+                            },
+                            "throttled": {
+                                "now": false,
+                                "past": false
+                            },
+                            "undervoltage": {
+                                "now": false,
+                                "past": false
+                            }
+                        },
+                        "raw_flags": 0
+                    }
+                },
+                "platform": {
+                    "base": "Golden Raspberry Pi",
+                    "board": "golden_board",
+                    "model": "golden_model",
+                    "serial": "10000000ABCDEF",
+                    "type": "rpi",
+                    "video": "golden_video"
+                }
+            },
+            "meta": {
+                "server": {
+                    "host": "golden"
+                }
+            },
+            "node": {
+                "host": "<string>"
+            },
+            "system": {
+                "kernel": {
+                    "machine": "<string>",
+                    "release": "<string>",
+                    "system": "<string>",
+                    "version": "<string>"
+                },
+                "kvmd": {
+                    "version": "4.234"
+                },
+                "streamer": {
+                    "app": "fake-streamer",
+                    "features": {
+                        "H264": true,
+                        "OCR": false
+                    },
+                    "version": "ustreamer 6.99"
+                }
+            },
+            "uptime": {
+                "parts": {
+                    "days": 0,
+                    "hours": 0,
+                    "minutes": 16,
+                    "seconds": 40
+                },
+                "total": 1000
+            }
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 200
+}

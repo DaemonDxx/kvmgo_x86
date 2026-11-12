@@ -1,0 +1,13 @@
+{
+    "body": {
+        "ok": false,
+        "result": {
+            "error": "ValidatorError",
+            "error_msg": "The argument 'nope' is not a valid Keyboard output"
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 400
+}

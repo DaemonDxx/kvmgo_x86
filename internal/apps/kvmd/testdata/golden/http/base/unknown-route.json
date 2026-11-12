@@ -1,0 +1,11 @@
+{
+    "body": {
+        "base64": "NDA0OiBOb3QgRm91bmQ=",
+        "content_type": "text/plain; charset=utf-8",
+        "text": "404: Not Found"
+    },
+    "headers": {
+        "content-type": "text/plain; charset=utf-8"
+    },
+    "status": 404
+}

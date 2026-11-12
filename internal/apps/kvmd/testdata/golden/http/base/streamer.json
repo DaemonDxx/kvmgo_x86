@@ -1,0 +1,46 @@
+{
+    "body": {
+        "ok": true,
+        "result": {
+            "applied": {
+                "desired_fps": 30,
+                "h264_bitrate": 5000,
+                "h264_gop": 0,
+                "quality": 80
+            },
+            "features": {
+                "h264": true,
+                "quality": true,
+                "resolution": false
+            },
+            "limits": {
+                "desired_fps": {
+                    "max": 90,
+                    "min": 0
+                },
+                "h264_bitrate": {
+                    "max": 20000,
+                    "min": 25
+                },
+                "h264_gop": {
+                    "max": 60,
+                    "min": 0
+                }
+            },
+            "params": {
+                "desired_fps": 30,
+                "h264_bitrate": 5000,
+                "h264_gop": 0,
+                "quality": 80
+            },
+            "snapshot": {
+                "saved": null
+            },
+            "streamer": null
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 200
+}

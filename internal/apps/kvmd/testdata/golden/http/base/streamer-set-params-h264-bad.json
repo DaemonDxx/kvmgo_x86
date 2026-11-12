@@ -1,0 +1,13 @@
+{
+    "body": {
+        "ok": false,
+        "result": {
+            "error": "ValidatorError",
+            "error_msg": "The argument 'abc' is not a valid stream H264 bitrate"
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 400
+}

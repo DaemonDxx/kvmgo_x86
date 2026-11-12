@@ -1,0 +1,23 @@
+{
+    "body": {
+        "ok": true,
+        "result": {
+            "node": {
+                "host": "<string>"
+            },
+            "uptime": {
+                "parts": {
+                    "days": 0,
+                    "hours": 0,
+                    "minutes": 16,
+                    "seconds": 40
+                },
+                "total": 1000
+            }
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 200
+}

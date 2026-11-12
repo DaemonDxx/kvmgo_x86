@@ -1,0 +1,17 @@
+aiofiles
+aiohttp
+async-lru
+bcrypt
+dbus-next
+evdev
+netifaces
+passlib
+Pillow
+psutil
+pyserial
+python-xlib
+pyotp
+pyudev
+ruamel.yaml
+setproctitle
+zstandard

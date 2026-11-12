@@ -1,0 +1,13 @@
+{
+    "body": {
+        "ok": true,
+        "result": {}
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8",
+        "set-cookie": [
+            "auth_token=<token>; HttpOnly; Path=/; SameSite=Strict"
+        ]
+    },
+    "status": 200
+}

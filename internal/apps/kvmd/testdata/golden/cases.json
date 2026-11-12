@@ -1,0 +1,361 @@
+{
+  "scenarios": [
+    {
+      "name": "base",
+      "override": "config/base.yaml",
+      "http": [
+        {
+          "name": "hid",
+          "method": "GET",
+          "path": "/hid"
+        },
+        {
+          "name": "hid-inactivity",
+          "method": "GET",
+          "path": "/hid/inactivity"
+        },
+        {
+          "name": "hid-keymaps",
+          "method": "GET",
+          "path": "/hid/keymaps"
+        },
+        {
+          "name": "hid-set-params-ok",
+          "method": "POST",
+          "path": "/hid/set_params?keyboard_output=usb&mouse_output=usb&jiggler=0"
+        },
+        {
+          "name": "hid-set-params-bad-jiggler",
+          "method": "POST",
+          "path": "/hid/set_params?jiggler=maybe"
+        },
+        {
+          "name": "hid-set-params-bad-keyboard-output",
+          "method": "POST",
+          "path": "/hid/set_params?keyboard_output=nope"
+        },
+        {
+          "name": "hid-set-connected-ok",
+          "method": "POST",
+          "path": "/hid/set_connected?connected=1"
+        },
+        {
+          "name": "hid-set-connected-bad",
+          "method": "POST",
+          "path": "/hid/set_connected?connected=maybe"
+        },
+        {
+          "name": "hid-reset",
+          "method": "POST",
+          "path": "/hid/reset"
+        },
+        {
+          "name": "hid-event-key",
+          "method": "POST",
+          "path": "/hid/events/send_key?key=KeyA"
+        },
+        {
+          "name": "hid-event-shortcut",
+          "method": "POST",
+          "path": "/hid/events/send_shortcut?keys=KeyA,KeyB"
+        },
+        {
+          "name": "hid-event-mouse-button",
+          "method": "POST",
+          "path": "/hid/events/send_mouse_button?button=left"
+        },
+        {
+          "name": "hid-event-mouse-move",
+          "method": "POST",
+          "path": "/hid/events/send_mouse_move?to_x=10&to_y=20"
+        },
+        {
+          "name": "hid-event-mouse-relative",
+          "method": "POST",
+          "path": "/hid/events/send_mouse_relative?delta_x=1&delta_y=2"
+        },
+        {
+          "name": "hid-event-mouse-wheel",
+          "method": "POST",
+          "path": "/hid/events/send_mouse_wheel?delta_x=0&delta_y=-1"
+        },
+        {
+          "name": "hid-event-bad-key",
+          "method": "POST",
+          "path": "/hid/events/send_key?key=Nope"
+        },
+        {
+          "name": "info-default",
+          "method": "GET",
+          "path": "/info"
+        },
+        {
+          "name": "info-nonlegacy",
+          "method": "GET",
+          "path": "/info?legacy=0"
+        },
+        {
+          "name": "info-fields",
+          "method": "GET",
+          "path": "/info?legacy=0&fields=node,uptime"
+        },
+        {
+          "name": "info-empty-fields",
+          "method": "GET",
+          "path": "/info?fields="
+        },
+        {
+          "name": "info-legacy-fields",
+          "method": "GET",
+          "path": "/info?legacy=1&fields=hw,meta"
+        },
+        {
+          "name": "info-bad-legacy",
+          "method": "GET",
+          "path": "/info?legacy=maybe"
+        },
+        {
+          "name": "info-bad-field",
+          "method": "GET",
+          "path": "/info?fields=nope"
+        },
+        {
+          "name": "auth-check",
+          "method": "GET",
+          "path": "/auth/check"
+        },
+        {
+          "name": "auth-login-disabled",
+          "method": "POST",
+          "path": "/auth/login",
+          "form": ""
+        },
+        {
+          "name": "auth-logout",
+          "method": "POST",
+          "path": "/auth/logout"
+        },
+        {
+          "name": "streamer",
+          "method": "GET",
+          "path": "/streamer"
+        },
+        {
+          "name": "streamer-snapshot-offline",
+          "method": "GET",
+          "path": "/streamer/snapshot"
+        },
+        {
+          "name": "streamer-snapshot-load-empty",
+          "method": "GET",
+          "path": "/streamer/snapshot?load=1"
+        },
+        {
+          "name": "streamer-set-params-fps",
+          "method": "POST",
+          "path": "/streamer/set_params?desired_fps=25"
+        },
+        {
+          "name": "streamer-set-params-quality",
+          "method": "POST",
+          "path": "/streamer/set_params?quality=50"
+        },
+        {
+          "name": "streamer-set-params-fps-out-of-range",
+          "method": "POST",
+          "path": "/streamer/set_params?desired_fps=121"
+        },
+        {
+          "name": "streamer-set-params-fps-bad",
+          "method": "POST",
+          "path": "/streamer/set_params?desired_fps=abc"
+        },
+        {
+          "name": "streamer-set-params-resolution-unsupported",
+          "method": "POST",
+          "path": "/streamer/set_params?resolution=800x600"
+        },
+        {
+          "name": "streamer-set-params-h264-bitrate",
+          "method": "POST",
+          "path": "/streamer/set_params?h264_bitrate=100"
+        },
+        {
+          "name": "streamer-set-params-h264-bad",
+          "method": "POST",
+          "path": "/streamer/set_params?h264_bitrate=abc"
+        },
+        {
+          "name": "streamer-reset",
+          "method": "POST",
+          "path": "/streamer/reset"
+        },
+        {
+          "name": "streamer-delete-snapshot",
+          "method": "DELETE",
+          "path": "/streamer/snapshot"
+        },
+        {
+          "name": "unknown-route",
+          "method": "GET",
+          "path": "/nope"
+        }
+      ],
+      "ws": {
+        "name": "connect",
+        "path": "/ws?stream=0",
+        "collect": [
+          "loop",
+          "hid",
+          "hid_keymaps",
+          "info",
+          "streamer",
+          "clients"
+        ],
+        "steps": [
+          {
+            "kind": "text",
+            "text": "{\"event_type\":\"ping\",\"event\":{}}"
+          },
+          {
+            "kind": "binary",
+            "base64": "AA=="
+          },
+          {
+            "kind": "text",
+            "text": "{\"event_type\":\"key\",\"event\":{\"key\":\"KeyA\",\"state\":true}}"
+          },
+          {
+            "kind": "binary",
+            "base64": "AYEAHg=="
+          },
+          {
+            "kind": "binary",
+            "base64": "AoEBEA=="
+          },
+          {
+            "kind": "binary",
+            "base64": "AwPoB9A="
+          },
+          {
+            "kind": "binary",
+            "base64": "BAAG+g=="
+          },
+          {
+            "kind": "binary",
+            "base64": "BQEAAQ=="
+          },
+          {
+            "kind": "text",
+            "text": "{\"event_type\":\"mouse_button\",\"event\":{\"button\":\"left\",\"state\":true}}"
+          },
+          {
+            "kind": "text",
+            "text": "{\"event_type\":\"mouse_move\",\"event\":{\"to\":{\"x\":10,\"y\":20}}}"
+          },
+          {
+            "kind": "text",
+            "text": "{\"event_type\":\"mouse_relative\",\"event\":{\"delta\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}],\"squash\":true}}"
+          },
+          {
+            "kind": "text",
+            "text": "{\"event_type\":\"mouse_wheel\",\"event\":{\"delta\":{\"x\":0,\"y\":-1}}}"
+          },
+          {
+            "kind": "text",
+            "text": "{\"event_type\":\"ping\",\"event\":{}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "auth",
+      "override": "config/auth.yaml",
+      "http": [
+        {
+          "name": "hid-unauthorized",
+          "method": "GET",
+          "path": "/hid"
+        },
+        {
+          "name": "hid-forbidden",
+          "method": "GET",
+          "path": "/hid",
+          "headers": {
+            "X-KVMD-User": "test",
+            "X-KVMD-Passwd": "wrong"
+          }
+        },
+        {
+          "name": "hid-ok-xhdr",
+          "method": "GET",
+          "path": "/hid",
+          "headers": {
+            "X-KVMD-User": "test",
+            "X-KVMD-Passwd": "secret"
+          }
+        },
+        {
+          "name": "auth-check-unauthorized",
+          "method": "GET",
+          "path": "/auth/check"
+        },
+        {
+          "name": "auth-check-ok",
+          "method": "GET",
+          "path": "/auth/check",
+          "headers": {
+            "X-KVMD-User": "test",
+            "X-KVMD-Passwd": "secret"
+          }
+        },
+        {
+          "name": "auth-login-bad",
+          "method": "POST",
+          "path": "/auth/login",
+          "form": "user=test&passwd=wrong"
+        },
+        {
+          "name": "auth-login-ok",
+          "method": "POST",
+          "path": "/auth/login",
+          "form": "user=test&passwd=secret",
+          "save_cookie": true
+        },
+        {
+          "name": "hid-ok-cookie",
+          "method": "GET",
+          "path": "/hid",
+          "use_cookie": true
+        },
+        {
+          "name": "auth-logout-ok",
+          "method": "POST",
+          "path": "/auth/logout",
+          "use_cookie": true
+        },
+        {
+          "name": "hid-after-logout",
+          "method": "GET",
+          "path": "/hid",
+          "use_cookie": true
+        },
+        {
+          "name": "auth-login-redirect",
+          "method": "POST",
+          "path": "/auth/login",
+          "form": "user=test&passwd=secret&redirect=%2F"
+        },
+        {
+          "name": "auth-login-bad-redirect",
+          "method": "POST",
+          "path": "/auth/login",
+          "form": "user=test&passwd=secret&redirect=https%3A%2F%2Fevil.example"
+        }
+      ],
+      "ws_auth": {
+        "path": "/ws"
+      }
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+# Same as base.yaml, but with authentication enabled. /golden is replaced by
+# the Go harness; the capture container mounts this directory at /golden.
+kvmd:
+    server:
+        unix: /run/kvmd/kvmd.sock
+        unix_rm: true
+        unix_mode: 0666
+
+    auth:
+        enabled: true
+        expire: 0
+        extend: false
+        internal:
+            type: htpasswd
+            file: /golden/config/htpasswd
+        totp:
+            secret:
+                file: /golden/config/empty.yaml
+        usc:
+            users: []
+            groups: []
+            kvmd_users: []
+            kvmd_groups: []
+
+    hid:
+        type: otg
+        noop: true
+        keymap: /golden/keymaps/en-us
+        keyboard:
+            device: /dev/null
+        mouse:
+            device: /dev/null
+        mouse_alt:
+            device: /dev/null
+
+    atx:
+        type: disabled
+
+    msd:
+        type: disabled
+
+    streamer:
+        forever: false
+        cmd: ["/golden/fake-streamer"]
+        pre_start_cmd: ["/bin/true"]
+        post_stop_cmd: ["/bin/true"]
+
+    gpio:
+        drivers: {}
+        scheme: {}
+
+    info:
+        meta: /golden/config/meta.yaml
+        extras: /golden/no-such-extras
+        hw:
+            platform: /golden/platform
+            vcgencmd_cmd: ["/golden/vcgencmd"]
+            ignore_past: true

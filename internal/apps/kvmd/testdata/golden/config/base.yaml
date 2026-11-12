@@ -1,0 +1,45 @@
+# Golden-test overrides. /golden is replaced with the local testdata directory
+# by the Go harness; the capture container mounts this directory at /golden.
+kvmd:
+    server:
+        unix: /run/kvmd/kvmd.sock
+        unix_rm: true
+        unix_mode: 0666
+
+    auth:
+        enabled: false
+
+    hid:
+        type: otg
+        noop: true
+        keymap: /golden/keymaps/en-us
+        keyboard:
+            device: /dev/null
+        mouse:
+            device: /dev/null
+        mouse_alt:
+            device: /dev/null
+
+    atx:
+        type: disabled
+
+    msd:
+        type: disabled
+
+    streamer:
+        forever: false
+        cmd: ["/golden/fake-streamer"]
+        pre_start_cmd: ["/bin/true"]
+        post_stop_cmd: ["/bin/true"]
+
+    gpio:
+        drivers: {}
+        scheme: {}
+
+    info:
+        meta: /golden/config/meta.yaml
+        extras: /golden/no-such-extras
+        hw:
+            platform: /golden/platform
+            vcgencmd_cmd: ["/golden/vcgencmd"]
+            ignore_past: true

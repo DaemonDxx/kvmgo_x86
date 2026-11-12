@@ -1,0 +1,43 @@
+{
+    "body": {
+        "ok": true,
+        "result": {
+            "busy": false,
+            "connected": null,
+            "enabled": true,
+            "jiggler": {
+                "active": false,
+                "enabled": true,
+                "interval": 60
+            },
+            "keyboard": {
+                "leds": {
+                    "caps": false,
+                    "num": false,
+                    "scroll": false
+                },
+                "online": "<bool>",
+                "outputs": {
+                    "active": "",
+                    "available": []
+                }
+            },
+            "mouse": {
+                "absolute": true,
+                "online": "<bool>",
+                "outputs": {
+                    "active": "usb",
+                    "available": [
+                        "usb",
+                        "usb_rel"
+                    ]
+                }
+            },
+            "online": "<bool>"
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 200
+}

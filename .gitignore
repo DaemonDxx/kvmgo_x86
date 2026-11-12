@@ -3,3 +3,10 @@
 *.out
 coverage.txt
 .DS_Store
+
+# Golden-test diagnostics (go test -golden.update)
+/internal/apps/kvmd/testdata/golden/_actual/
+
+# Python bytecode from local harness checks
+__pycache__/
+*.pyc

@@ -2,7 +2,11 @@ BINARY ?= kvmd
 OUT    ?= bin
 ARGS   ?=
 
-.PHONY: all build gen test lint fmt vet run clean docs
+GOLDEN_DIR           ?= internal/apps/kvmd/testdata/golden
+GOLDEN_CAPTURE_IMAGE ?= pikvmgo-golden-capture
+GOLDEN_KVMD_DIR      ?= ../kvmd
+
+.PHONY: all build gen test lint fmt vet run clean docs golden golden-image golden-capture
 
 all: build
 
@@ -14,6 +18,20 @@ gen:
 
 test:
 	go test ./...
+
+golden: ## compare the Go daemon against the Python-captured golden files
+	go test -tags golden -run TestGolden -count=1 ./internal/apps/kvmd
+
+golden-image: ## build the Python capture container
+	docker build -t $(GOLDEN_CAPTURE_IMAGE) \
+		-f $(GOLDEN_DIR)/capture/Dockerfile $(GOLDEN_DIR)
+
+golden-capture: golden-image ## re-capture the canonical files from Python kvmd
+	docker run --rm \
+		-v "$(abspath $(GOLDEN_KVMD_DIR)):/src:ro" \
+		-v "$(abspath $(GOLDEN_DIR)):/golden" \
+		-v "$(abspath $(GOLDEN_DIR))/capture/env.py:/src/kvmd/env.py:ro" \
+		$(GOLDEN_CAPTURE_IMAGE)
 
 fmt:
 	gofmt -w .
