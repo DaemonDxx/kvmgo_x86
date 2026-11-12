@@ -54,14 +54,17 @@ type Handler func(ctx context.Context, conn *net.TCPConn) error
 
 // ServerConfig configures a TCPServer.
 type ServerConfig struct {
-	Host            string
-	Port            int
-	MaxClients      int
-	NoDelay         bool
-	KeepAlive       bool
-	KeepAlivePeriod time.Duration
-	ShutdownTimeout time.Duration
-	Logger          *slog.Logger
+	Host              string
+	Port              int
+	MaxClients        int
+	NoDelay           bool
+	KeepAlive         bool
+	KeepAlivePeriod   time.Duration
+	KeepAliveIdle     time.Duration
+	KeepAliveInterval time.Duration
+	KeepAliveCount    int
+	ShutdownTimeout   time.Duration
+	Logger            *slog.Logger
 }
 
 // Server accepts TCP connections and runs a handler per connection.
@@ -173,7 +176,18 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, handler Handler) er
 func tuneTCP(conn *net.TCPConn, cfg ServerConfig) {
 	_ = conn.SetNoDelay(cfg.NoDelay)
 	_ = conn.SetKeepAlive(cfg.KeepAlive)
-	if cfg.KeepAlive && cfg.KeepAlivePeriod > 0 {
+	if !cfg.KeepAlive {
+		return
+	}
+	switch {
+	case cfg.KeepAliveIdle > 0 || cfg.KeepAliveInterval > 0 || cfg.KeepAliveCount > 0:
+		_ = conn.SetKeepAliveConfig(net.KeepAliveConfig{
+			Enable:   true,
+			Idle:     cfg.KeepAliveIdle,
+			Interval: cfg.KeepAliveInterval,
+			Count:    cfg.KeepAliveCount,
+		})
+	case cfg.KeepAlivePeriod > 0:
 		_ = conn.SetKeepAlivePeriod(cfg.KeepAlivePeriod)
 	}
 }

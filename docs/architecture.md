@@ -55,7 +55,7 @@ pikvmgo/
 │       ├── kvmd/             # главный демон (server, auth, info, logreader, ugpio,
 │       │   │                 #   streamer, snapshoter, switch, alerts, api/, redfish)
 │       │   └── ...
-│       ├── vnc/              # RFB
+│       ├── vnc/              # RFB-сервер: rfb/ (handshake, security, Raw) + auth/сеть
 │       ├── ipmi/
 │       ├── media/
 │       ├── nbd/
@@ -129,6 +129,26 @@ POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
   (`?video=...`, сырые binary-кадры) и обычном (`op 1` + key-byte + data).
 - Один reader-горутина на формат, клиентская очередь на 32 кадра; переполнение
   очищает очередь и запрашивает keyframe. Без клиентов sink не открывается.
+
+### VNC (`internal/apps/vnc` + `internal/apps/vnc/rfb`)
+
+`kvmd-vnc` — отдельный TCP-сервер (не Unix-сокет), использующий общий
+`internal/network` с `TCP_NODELAY` и keepalive (`idle`/`interval`/`count`).
+
+- `internal/apps/vnc/rfb` — чистый протокол RFB без зависимостей от kvmd:
+  версии 3.3/3.5/3.7/3.8, security types (`None`, `VNCAuth`, далее VeNCrypt),
+  `SecurityResult`/reason, `ServerInit`/pixel format, разбор клиентских
+  сообщений и запись Raw-обновлений. Сетевой слой и аутентификация передаются
+  через колбэки/опции, поэтому протокол тестируется на `bytes.Buffer`/`net.Pipe`.
+- `internal/apps/vnc` — конфиг `vnc.*`, жизненный цикл сервера, проверка режима
+  kvmd (`Auth.Check("", "")`), чтение файла VNCAuth и DES-challenge.
+- При выключенной авторизации kvmd предлагается `None`; при включённой —
+  только `VNCAuth` (если задан файл паролей). Для RFB 3.3 None не сопровождается
+  `SecurityResult` — это осознанное отличие от Python-сервера, соответствующее
+  спецификации.
+- Этап B1 отвечает на запрос кадра одним чёрным Raw-прямоугольником; реальные
+  кадры ustreamer и HID-события подключаются на следующих этапах. VeNCrypt/TLS
+  будут добавлены в `rfb` с `crypto/tls` поверх уже принятого соединения.
 
 ## 5. Конкурентность
 

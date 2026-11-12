@@ -12,6 +12,7 @@ import (
 	"github.com/pikvm/pikvmgo/internal/apps/media"
 	"github.com/pikvm/pikvmgo/internal/apps/override"
 	"github.com/pikvm/pikvmgo/internal/apps/totp"
+	"github.com/pikvm/pikvmgo/internal/apps/vnc"
 	"github.com/pikvm/pikvmgo/internal/logging"
 )
 
@@ -20,6 +21,7 @@ var commands = map[string]func([]string) int{
 	"totp":     totp.Run,
 	"override": override.Run,
 	"media":    media.Run,
+	"vnc":      vnc.Run,
 }
 
 func main() {

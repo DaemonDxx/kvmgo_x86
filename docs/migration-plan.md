@@ -114,6 +114,10 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 - [x] Общая база: `internal/kvmdclient`, `internal/ustreamer` (HTTP), keymap/symmap,
   `internal/network` (TCP-сервер, `GetListenHost`).
 - [ ] `internal/apps/vnc` — RFB-сервер (шифрование, кодировки, рендер, шрифты).
+  - [x] B1: `kvmd-vnc`/`kvmd vnc`, RFB 3.3/3.5/3.7/3.8, None/VNCAuth, ServerInit и
+    чёрный Raw-кадр в ответ на `FramebufferUpdateRequest`.
+  - [ ] B2: VeNCrypt (`Plain`/`VNCAuth`), B3: TLS (`X509*`), затем реальный
+    HID/видео-прокси, кодировки и рендер.
 - [ ] `internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL).
 - [x] `internal/apps/media` — memsink + HTTP/WS (`kvmd media`/`kvmd-media`).
 - [x] ~~`internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd)~~ — **вне scope** (нужен только для MSD `otg`).
