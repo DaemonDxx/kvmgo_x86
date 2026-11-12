@@ -50,6 +50,10 @@ func (a *App) handleClient(ctx context.Context, conn *net.TCPConn) error {
 	}
 
 	server := rfb.NewServer(conn, a.rfbOptions(security))
+	client := newVNCClient(ctx, a, logger, server)
+	server.SetHandler(client)
+	defer client.Close()
+
 	err = server.Serve(ctx)
 	switch {
 	case err == nil:

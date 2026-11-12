@@ -55,7 +55,7 @@ pikvmgo/
 │       ├── kvmd/             # главный демон (server, auth, info, logreader, ugpio,
 │       │   │                 #   streamer, snapshoter, switch, alerts, api/, redfish)
 │       │   └── ...
-│       ├── vnc/              # RFB-сервер: rfb/ (handshake, security, Raw) + auth/сеть
+│       ├── vnc/              # RFB-сервер: rfb/ (handshake, security, encodings/update) + auth/сеть
 │       ├── ipmi/
 │       ├── media/
 │       ├── nbd/
@@ -137,9 +137,13 @@ POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
 
 - `internal/apps/vnc/rfb` — чистый протокол RFB без зависимостей от kvmd:
   версии 3.3/3.5/3.7/3.8, security types (`None`, `VNCAuth`, `VeNCrypt`),
-  `SecurityResult`/reason, `ServerInit`/pixel format, разбор клиентских
-  сообщений и запись Raw-обновлений. Сетевой слой и аутентификация передаются
-  через колбэки/опции, поэтому протокол тестируется на `bytes.Buffer`/`net.Pipe`.
+  `SecurityResult`/reason, `ServerInit`/pixel format, `ClientEncodings`
+  (Tight/JPEG/H264, JPEG quality, pseudo-encodings), QEMU/ContinuousUpdates,
+  extended mouse и запись JPEG/Tight/H264/resize/rename/LEDs. Ввод и
+  управление передаются в `rfb.Handler`; запись кадров можно вызывать из
+  отдельной sender-горутины (защищено мьютексом). Дополнительно доступен
+  диагностический Raw. Сетевой слой и аутентификация передаются через
+  колбэки/опции, поэтому протокол тестируется на `bytes.Buffer`/`net.Pipe`.
 - `internal/apps/vnc` — конфиг `vnc.*`, жизненный цикл сервера, проверка режима
   kvmd (`Auth.Check("", "")`), чтение файла VNCAuth и DES-challenge. Для
   VeNCrypt/Plain callback `UserPass` вызывает `Auth.Check(user, passwd)`.
@@ -158,8 +162,25 @@ POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
   только `VNCAuth`/`VeNCrypt` (если задан файл паролей или разрешён Plain).
   Для RFB 3.3 None не сопровождается `SecurityResult` — это осознанное отличие
   от Python-сервера, соответствующее спецификации.
-- Этапы B1–B3 отвечают на запрос кадра одним чёрным Raw-прямоугольником;
-  реальные кадры ustreamer и HID-события подключаются на следующих этапах.
+- Этапы C1–C4 превращают сервер в реальный прокси. После auth и
+  `SetEncodings` клиент получает `rfb.Server`, связанный с app-клиентом:
+  открывается kvmd WS (`stream=1`), применяются HID/streamer-параметры,
+  запускаются streamer-loop и sender-loop.
+- Видео: источники пробуются в порядке H264 memsink → JPEG memsink → HTTP
+  `/stream`; кадры складываются в очередь на 10 штук с вытеснением старых.
+  Sender ждёт `FramebufferUpdateRequest` или ContinuousUpdates, склеивает
+  H264-дельты до keyframe (лимит 4 МиБ) и отправляет JPEG как JPEG/Tight-JPEG
+  либо H264 (50) с reset-флагом. При смене разрешения отправляется
+  DesktopSize pseudo-rect, если клиент его прислал, иначе text-JPEG с просьбой
+  переподключиться.
+- HID: X11 keysym → `keyboard.Symmap` → evdev; учитываются Shift/AltGr/Ctrl,
+  fake Shift для клиентов без Shift-событий; мышь remap’ится в диапазон
+  `-32768…32767`, поддерживаются back/forward, колесо и подавление повторов.
+  QEMU Key Event переводится через `AT1_TO_EVDEV`; clipboard печатается по
+  Alt+Alt+P через `/hid/print`. Rename/LEDs обновляются из WS-событий
+  `info.node.host`/`hid.keyboard.leds`.
+- `SharedParams` хранит общие width/height/name; при отключении клиента
+  закрываются kvmd WS и stream. Магия `/switch` не реализована (вне scope).
 
 ## 5. Конкурентность
 

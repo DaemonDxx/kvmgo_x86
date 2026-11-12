@@ -1,5 +1,15 @@
 package keyboard
 
+// X11 modifier keysyms. They are sent by RFB clients in regular KeyEvent
+// messages and differ from evdev codes.
+const (
+	X11ShiftLeft  = 0xFFE1
+	X11ShiftRight = 0xFFE2
+	X11AltGR      = 0xFE03 // XK_ISO_Level3_Shift
+	X11CtrlLeft   = 0xFFE3
+	X11CtrlRight  = 0xFFE4
+)
+
 // Evdev modifier key codes (linux/input-event-codes.h).
 const (
 	KeyLeftShift  = 42

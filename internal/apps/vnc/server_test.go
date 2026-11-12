@@ -62,11 +62,12 @@ func startFakeKVMD(t *testing.T, authDisabled bool) string {
 func kvmdTestConfig(kvmdSock string, authDisabled bool) map[string]any {
 	return map[string]any{
 		"kvmd": map[string]any{
-			"auth":   map[string]any{"enabled": !authDisabled},
-			"server": map[string]any{"unix": kvmdSock},
-			"hid":    map[string]any{"type": "ch9329"},
-			"atx":    map[string]any{"type": "disabled"},
-			"msd":    map[string]any{"type": "disabled"},
+			"auth":     map[string]any{"enabled": !authDisabled},
+			"server":   map[string]any{"unix": kvmdSock},
+			"streamer": map[string]any{"unix": kvmdSock},
+			"hid":      map[string]any{"type": "ch9329"},
+			"atx":      map[string]any{"type": "disabled"},
+			"msd":      map[string]any{"type": "disabled"},
 		},
 	}
 }
@@ -427,64 +428,6 @@ func TestVNCAuthRFB33(t *testing.T) {
 	if init := readServerInit(t, conn); init.Name != "PiKVM" {
 		t.Fatalf("ServerInit = %+v", init)
 	}
-}
-
-func TestFramebufferUpdateIsBlackRaw(t *testing.T) {
-	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, true), true, false, false, ""))
-	conn := dialRFB(t, appAddr)
-
-	expectServerVersion(t, conn)
-	writeClientVersion(t, conn, "RFB 003.008\n")
-	types := readSecurityTypes(t, conn)
-	if len(types) != 1 || types[0] != rfb.SecurityNone {
-		t.Fatalf("security types = %v", types)
-	}
-	if _, err := conn.Write([]byte{rfb.SecurityNone}); err != nil {
-		t.Fatal(err)
-	}
-	if got := readUint32(t, conn); got != 0 {
-		t.Fatalf("security result = %d", got)
-	}
-	if _, err := conn.Write([]byte{1}); err != nil {
-		t.Fatal(err)
-	}
-	_ = readServerInit(t, conn)
-
-	// SetEncodings with the DesktopSize pseudo-encoding.
-	if _, err := conn.Write([]byte{
-		rfb.MsgSetEncodings, 0, 0, 1,
-		0xff, 0xff, 0xff, 0x21,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// FramebufferUpdateRequest: non-incremental 64x48 at (0, 0).
-	if _, err := conn.Write([]byte{
-		rfb.MsgFramebufferUpdate, 0,
-		0, 0, 0, 0,
-		0, 64, 0, 48,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	expectBlackRaw(t, conn, 64, 48)
-
-	// Ignored input messages must not break the connection.
-	if _, err := conn.Write([]byte{rfb.MsgKeyEvent, 1, 0, 0, 0, 0, 0, 0x41}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Write([]byte{rfb.MsgPointerEvent, 0, 0, 1, 0, 2}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Write([]byte{rfb.MsgClientCutText, 0, 0, 0, 0, 0, 0, 3, 'a', 'b', 'c'}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Write([]byte{
-		rfb.MsgFramebufferUpdate, 0,
-		0, 0, 0, 0,
-		0, 2, 0, 2,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	expectBlackRaw(t, conn, 2, 2)
 }
 
 func TestNoSecurityTypes(t *testing.T) {

@@ -1,0 +1,324 @@
+package vnc
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"image/jpeg"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pikvm/pikvmgo/internal/apps/vnc/rfb"
+	"github.com/pikvm/pikvmgo/internal/keyboard"
+	"github.com/pikvm/pikvmgo/internal/kvmdclient"
+)
+
+type fakeWS struct {
+	mu     sync.Mutex
+	frames []wsFrame
+}
+
+func (f *fakeWS) add(op byte, data []byte) {
+	f.mu.Lock()
+	f.frames = append(f.frames, wsFrame{Op: op, Data: append([]byte(nil), data...)})
+	f.mu.Unlock()
+}
+
+func (f *fakeWS) SendKeyEvent(key int, state bool) error {
+	mask := byte(0x80)
+	if state {
+		mask |= 1
+	}
+	f.add(1, []byte{mask, byte(key >> 8), byte(key)})
+	return nil
+}
+func (f *fakeWS) SendMouseButtonEvent(button int, state bool) error {
+	mask := byte(0x80)
+	if state {
+		mask |= 1
+	}
+	f.add(2, []byte{mask, byte(button >> 8), byte(button)})
+	return nil
+}
+func (f *fakeWS) SendMouseMoveEvent(x, y int) error {
+	f.add(3, []byte{byte(x >> 8), byte(x), byte(y >> 8), byte(y)})
+	return nil
+}
+func (f *fakeWS) SendMouseWheelEvent(dx, dy int) error {
+	f.add(5, []byte{0, byte(int8(dx)), byte(int8(dy))})
+	return nil
+}
+func (f *fakeWS) Close() error { return nil }
+
+func (f *fakeWS) snapshot() []wsFrame {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]wsFrame(nil), f.frames...)
+}
+
+func (f *fakeWS) len() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.frames)
+}
+
+func newTestVNCClient(t *testing.T, keymapPath string) (*vncClient, *fakeWS) {
+	t.Helper()
+	serverConn, peer := net.Pipe()
+	t.Cleanup(func() {
+		_ = serverConn.Close()
+		_ = peer.Close()
+	})
+	server := rfb.NewServer(serverConn, rfb.Options{Width: 800, Height: 600})
+	app := &App{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		config: Config{
+			KeymapPath:  keymapPath,
+			ScrollRate:  4,
+			DesiredFPS:  30,
+			MouseOutput: "usb",
+		},
+		shared: newSharedParams(),
+	}
+	client := newVNCClient(context.Background(), app, app.logger, server)
+	ws := &fakeWS{}
+	client.setWS(ws)
+	t.Cleanup(client.Close)
+	return client, ws
+}
+
+func writeEmptyKeymap(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "en-us")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestKeyEventAndFakeShift(t *testing.T) {
+	client, ws := newTestVNCClient(t, writeEmptyKeymap(t))
+	// XK_A requires Shift in the built-in mapping. With no modifiers held the
+	// server must synthesize a Shift press/release (JUMP compatibility).
+	client.handleKeyEvent(0x41, true)
+	frames := ws.snapshot()
+	if len(frames) != 3 {
+		t.Fatalf("frames = %+v", frames)
+	}
+	want := []int{keyboard.KeyLeftShift, keyboard.EvdevNames["KEY_A"], keyboard.KeyLeftShift}
+	wantState := []bool{true, true, false}
+	for i, frame := range frames {
+		if frame.Op != 1 {
+			t.Fatalf("frame %d op = %d", i, frame.Op)
+		}
+		if got := int(binary.BigEndian.Uint16(frame.Data[1:])); got != want[i] {
+			t.Fatalf("frame %d key = %d, want %d", i, got, want[i])
+		}
+		if got := frame.Data[0]&1 != 0; got != wantState[i] {
+			t.Fatalf("frame %d state = %v, want %v", i, got, wantState[i])
+		}
+	}
+}
+
+func TestKeyEventWithModifiers(t *testing.T) {
+	client, ws := newTestVNCClient(t, writeEmptyKeymap(t))
+	client.handleKeyEvent(keyboard.X11ShiftLeft, true)
+	client.handleKeyEvent(0x41, true)
+	frames := ws.snapshot()
+	if len(frames) != 2 {
+		t.Fatalf("frames = %+v", frames)
+	}
+	if got := int(binary.BigEndian.Uint16(frames[0].Data[1:])); got != keyboard.KeyLeftShift {
+		t.Fatalf("modifier key = %d", got)
+	}
+	if got := int(binary.BigEndian.Uint16(frames[1].Data[1:])); got != keyboard.EvdevNames["KEY_A"] {
+		t.Fatalf("key = %d", got)
+	}
+}
+
+func TestQEMUEvent(t *testing.T) {
+	client, ws := newTestVNCClient(t, writeEmptyKeymap(t))
+	if err := client.OnQEMUEvent(0, true, 0x1e); err != nil {
+		t.Fatalf("OnQEMUEvent: %v", err)
+	}
+	frames := ws.snapshot()
+	if len(frames) != 1 || frames[0].Op != 1 ||
+		int(binary.BigEndian.Uint16(frames[0].Data[1:])) != keyboard.EvdevNames["KEY_A"] {
+		t.Fatalf("frames = %+v", frames)
+	}
+	if err := client.OnQEMUEvent(1, true, 0x1e); err == nil {
+		t.Fatal("invalid QEMU subtype accepted")
+	}
+}
+
+func TestPointerSuppressesUnchangedEvents(t *testing.T) {
+	client, ws := newTestVNCClient(t, writeEmptyKeymap(t))
+	if err := client.OnPointerEvent(0x1, 0, 100, 100); err != nil {
+		t.Fatal(err)
+	}
+	first := ws.len()
+	if first == 0 {
+		t.Fatal("no events sent")
+	}
+	if err := client.OnPointerEvent(0x1, 0, 100, 100); err != nil {
+		t.Fatal(err)
+	}
+	if got := ws.len(); got != first {
+		t.Fatalf("duplicate pointer event sent %d frames", got-first)
+	}
+
+	if err := client.OnPointerEvent(0x80, 0x2, 100, 100); err != nil {
+		t.Fatal(err)
+	}
+	frames := ws.snapshot()[first:]
+	foundBack := false
+	for _, frame := range frames {
+		if frame.Op == 2 && binary.BigEndian.Uint16(frame.Data[1:]) == 0x116 && frame.Data[0]&1 != 0 {
+			foundBack = true
+		}
+	}
+	if !foundBack {
+		t.Fatalf("extended Back button not sent: %+v", frames)
+	}
+}
+
+func TestPointerWheelRate(t *testing.T) {
+	client, ws := newTestVNCClient(t, writeEmptyKeymap(t))
+	if err := client.OnPointerEvent(0x40, 0, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, frame := range ws.snapshot() {
+		if frame.Op == 5 {
+			if frame.Data[1] != 0xFC || frame.Data[2] != 0x00 { // -4, 0
+				t.Fatalf("wheel = %v", frame.Data)
+			}
+			return
+		}
+	}
+	t.Fatal("wheel event not sent")
+}
+
+func TestMagicClipboardPrint(t *testing.T) {
+	var printed int
+	magic := newMagicHandler(func(int, bool) {}, func() { printed++ })
+	for range 2 {
+		magic.handleKey(keyboard.KeyLeftAlt, true)
+		magic.handleKey(keyboard.KeyLeftAlt, false)
+	}
+	magic.handleKey(keyboard.EvdevNames["KEY_P"], true)
+	if printed != 1 {
+		t.Fatalf("printed = %d", printed)
+	}
+}
+
+func TestMagicTimesOut(t *testing.T) {
+	var printed int
+	magic := newMagicHandler(func(int, bool) {}, func() { printed++ })
+	for range 2 {
+		magic.handleKey(keyboard.KeyLeftAlt, true)
+		magic.handleKey(keyboard.KeyLeftAlt, false)
+	}
+	magic.ts = time.Now().Add(-3 * time.Second)
+	magic.handleKey(keyboard.EvdevNames["KEY_P"], true)
+	if printed != 0 {
+		t.Fatalf("printed = %d after timeout", printed)
+	}
+}
+
+func TestPrintClipboard(t *testing.T) {
+	fake := startFakeProxy(t)
+	app := &App{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		config: Config{KeymapPath: "/usr/share/kvmd/keymaps/en-us"},
+		kvmd:   kvmdclient.NewClient(kvmdclient.Options{UnixPath: fake.sock}),
+		shared: newSharedParams(),
+	}
+	serverConn, peer := net.Pipe()
+	t.Cleanup(func() {
+		_ = serverConn.Close()
+		_ = peer.Close()
+	})
+	server := rfb.NewServer(serverConn, rfb.Options{})
+	client := newVNCClient(context.Background(), app, app.logger, server)
+	t.Cleanup(client.Close)
+	client.clipboard = "hello"
+	client.printClipboard()
+	if got := fake.firstPrint(); got != "hello" {
+		t.Fatalf("printed = %q", got)
+	}
+}
+
+func TestConcurrentSendKeyEvents(t *testing.T) {
+	client, ws := newTestVNCClient(t, writeEmptyKeymap(t))
+	const count = 200
+	var wg sync.WaitGroup
+	for i := range count {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			client.sendKeyEvent(30+i%5, i%2 == 0)
+		}(i)
+	}
+	wg.Wait()
+	if got := ws.len(); got != count {
+		t.Fatalf("frames = %d, want %d", got, count)
+	}
+}
+
+func TestFrameQueueEvictsOldest(t *testing.T) {
+	queue := newFrameQueue()
+	for i := range maxQueuedFrames + 2 {
+		queue.push(&streamFrame{Data: []byte{byte(i)}, Width: 1, Height: 1})
+	}
+	frames := queue.popAll()
+	if len(frames) != maxQueuedFrames {
+		t.Fatalf("queue length = %d", len(frames))
+	}
+	if frames[0].Data[0] != 2 {
+		t.Fatalf("oldest frame = %d, want 2", frames[0].Data[0])
+	}
+}
+
+func TestCoalesceH264(t *testing.T) {
+	frames := []*streamFrame{
+		{Format: 875967048, Key: true, Width: 800, Height: 600, Data: []byte{1}},
+		{Format: 875967048, Width: 800, Height: 600, Data: []byte{2}},
+		{Format: 875967048, Width: 800, Height: 600, Data: []byte{3}},
+	}
+	last := coalesceFrames(frames)
+	if last == nil || !last.Key || !bytes.Equal(last.Data, []byte{1, 2, 3}) {
+		t.Fatalf("coalesced = %+v", last)
+	}
+
+	keyAfterDelta := []*streamFrame{
+		{Format: 875967048, Width: 800, Height: 600, Data: []byte{1}},
+		{Format: 875967048, Key: true, Width: 800, Height: 600, Data: []byte{2}},
+	}
+	last = coalesceFrames(keyAfterDelta)
+	if !last.Key || !bytes.Equal(last.Data, []byte{2}) {
+		t.Fatalf("key frame replaced delta: %+v", last)
+	}
+}
+
+func TestMakeTextJPEG(t *testing.T) {
+	data, err := makeTextJPEG(320, 240, 70, "Waiting for stream ...\nsecond line")
+	if err != nil {
+		t.Fatalf("makeTextJPEG: %v", err)
+	}
+	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("jpeg.DecodeConfig: %v", err)
+	}
+	if config.Width != 320 || config.Height != 240 {
+		t.Fatalf("size = %dx%d", config.Width, config.Height)
+	}
+	if _, err := makeTextJPEG(0, 10, 70, "x"); err == nil {
+		t.Fatal("zero width accepted")
+	}
+}

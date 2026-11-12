@@ -276,7 +276,8 @@ func TestMainLoopBlackRawUpdate(t *testing.T) {
 	input = append(input, MsgSetPixelFormat, 0, 0, 0)
 	input = append(input, marshaled[:]...)
 
-	// SetEncodings: one pseudo-encoding (-223).
+	// SetEncodings: one pseudo-encoding (-223). AllowRaw keeps the
+	// diagnostic black-frame behavior available without JPEG/Tight.
 	input = append(input, MsgSetEncodings, 0, 0, 1)
 	var encoding [4]byte
 	encodingValue := int32(-223)
@@ -292,7 +293,7 @@ func TestMainLoopBlackRawUpdate(t *testing.T) {
 	input = append(input, MsgClientCutText, 0, 0, 0, 0, 0, 0, 0)
 
 	conn := newScriptedConn(input)
-	server := NewServer(conn, Options{Security: SecurityOptions{NoneAllowed: true}})
+	server := NewServer(conn, Options{Security: SecurityOptions{NoneAllowed: true}, AllowRaw: true})
 	err := server.Serve(context.Background())
 	if !IsClosed(err) {
 		t.Fatalf("Serve error = %v, want normal EOF", err)

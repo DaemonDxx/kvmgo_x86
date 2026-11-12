@@ -113,15 +113,21 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 
 - [x] Общая база: `internal/kvmdclient`, `internal/ustreamer` (HTTP), keymap/symmap,
   `internal/network` (TCP-сервер, `GetListenHost`).
-- [ ] `internal/apps/vnc` — RFB-сервер (шифрование, кодировки, рендер, шрифты).
-  - [x] B1: `kvmd-vnc`/`kvmd vnc`, RFB 3.3/3.5/3.7/3.8, None/VNCAuth, ServerInit и
-    чёрный Raw-кадр в ответ на `FramebufferUpdateRequest`.
+- [x] `internal/apps/vnc` — RFB-сервер (шифрование, кодировки, рендер, шрифты).
+  - [x] B1: `kvmd-vnc`/`kvmd vnc`, RFB 3.3/3.5/3.7/3.8, None/VNCAuth, ServerInit.
   - [x] B2: VeNCrypt 0.2, `VeNCrypt/None`, `VeNCrypt/Plain` (через kvmd auth) и
     `VeNCrypt/VNCAuth` (DES-challenge).
   - [x] B3: TLS/X509-варианты VeNCrypt, self-signed сертификаты, mapping
     `vnc.server.tls.ciphers` и timeout TLS handshake. `TLS*` работают как
     сертификатные; anonymous TLS не поддерживается.
-  - [ ] Далее: реальный HID/видео-прокси, кодировки и рендер.
+  - [x] C1: `ClientEncodings`, JPEG quality, pseudo-encodings, ContUpdates
+    (150), QEMU Key Event (255), extended mouse, таймаут SetEncodings.
+  - [x] C2: kvmd WS (`stream=1`), HID-клавиатура/мышь/колесо/extended buttons,
+    модификаторы и fake Shift, clipboard-print Alt+Alt+P.
+  - [x] C3: streamer-абстракция (memsink JPEG/H264 + HTTP), очередь 10 кадров,
+    JPEG/Tight, text-JPEG (Azbuka04), resize без RESIZE.
+  - [x] C4: H264, RESIZE/RENAME/LEDS/ContUpdates, общий `SharedParams`,
+    закрытие WS/stream при отключении, документация и E2E.
 - [ ] `internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL).
 - [x] `internal/apps/media` — memsink + HTTP/WS (`kvmd media`/`kvmd-media`).
 - [x] ~~`internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd)~~ — **вне scope** (нужен только для MSD `otg`).

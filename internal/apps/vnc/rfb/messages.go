@@ -14,6 +14,8 @@ const (
 	MsgKeyEvent          uint8 = 4
 	MsgPointerEvent      uint8 = 5
 	MsgClientCutText     uint8 = 6
+	MsgEnableContUpdates uint8 = 150
+	MsgQEMUKeyEvent      uint8 = 255
 )
 
 // maxCutTextSize bounds ClientCutText payloads. Real clipboard updates are
@@ -34,9 +36,20 @@ type keyEvent struct {
 }
 
 type pointerEvent struct {
-	Buttons uint8
-	X       uint16
-	Y       uint16
+	Buttons    uint8
+	ExtButtons uint8
+	X          uint16
+	Y          uint16
+}
+
+type enableContinuousUpdates struct {
+	Enabled bool
+}
+
+type qemuKeyEvent struct {
+	SubType uint8
+	Down    bool
+	Code    uint32
 }
 
 func readSetPixelFormat(r io.Reader) (PixelFormat, error) {
@@ -105,6 +118,27 @@ func readPointerEvent(r io.Reader) (pointerEvent, error) {
 		Buttons: buf[0],
 		X:       binary.BigEndian.Uint16(buf[1:]),
 		Y:       binary.BigEndian.Uint16(buf[3:]),
+	}, nil
+}
+
+func readEnableContinuousUpdates(r io.Reader) (enableContinuousUpdates, error) {
+	var buf [9]byte // enabled + x/y/width/height
+	if _, err := io.ReadFull(r, buf[:]); err != nil {
+		return enableContinuousUpdates{}, fmt.Errorf("can't read EnableContinuousUpdates: %w", err)
+	}
+	return enableContinuousUpdates{Enabled: buf[0] != 0}, nil
+}
+
+func readQEMUKeyEvent(r io.Reader) (qemuKeyEvent, error) {
+	var buf [11]byte // subtype + down + keysym + keycode
+	if _, err := io.ReadFull(r, buf[:]); err != nil {
+		return qemuKeyEvent{}, fmt.Errorf("can't read QEMU key event: %w", err)
+	}
+	return qemuKeyEvent{
+		SubType: buf[0],
+		Down:    binary.BigEndian.Uint16(buf[1:]) != 0,
+		// The keysym is intentionally skipped; PiKVM forwards the AT1 keycode.
+		Code: binary.BigEndian.Uint32(buf[7:]),
 	}, nil
 }
 

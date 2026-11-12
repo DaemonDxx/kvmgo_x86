@@ -7,8 +7,8 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 MSD-подсистемы (тип `disabled`; `otg` — только опции конфига), **Фазы 2** и
 начала **Фазы 3** (dispatcher подкоманд и утилиты `htpasswd`/`totp`/`override`,
 общая клиентская база `kvmdclient`/`ustreamer`, keymap/symmap, TCP-утилиты,
-media-демон с memsink и VNC-демон, этапы B1–B3: RFB handshake,
-None/VNCAuth, VeNCrypt и TLS/X509).
+media-демон с memsink и VNC-демон, этапы B1–B3 и C1–C4: RFB handshake,
+None/VNCAuth, VeNCrypt/TLS, реальный видео- и HID-прокси через kvmd/ustreamer).
 
 ## Что уже реализовано
 
@@ -28,8 +28,8 @@ None/VNCAuth, VeNCrypt и TLS/X509).
 | `internal/ustreamer` | HTTP-клиент ustreamer: `/state`, `/snapshot`, `/stream` (`multipart/x-mixed-replace` JPEG), `TempError`/`PermError`, константы форматов |
 | `internal/ustreamer/memsink` | клиент `us_memsink_shared_s` (version 11): точный layout, `shm_open`/`mmap`/`flock`, `WaitFrame`, `wants.key`, `drop_same_frames`, x87/binary128 `long double` |
 | `internal/apps/media` | `kvmd-media`: HTTP `GET /`, WS `/ws` в pure/обычном режиме, fanout кадров из memsink, очередь 32 кадра и запрос keyframe |
-| `internal/apps/vnc` | `kvmd-vnc` (этапы B1–B3): TCP-сервер, None/VNCAuth, VeNCrypt и TLS/X509, RFB 3.3/3.5/3.7/3.8, ServerInit, минимальный main loop с чёрным Raw-кадром |
-| `internal/apps/vnc/rfb` | протокол RFB: версии, security types, VeNCrypt (None/Plain/VNCAuth + X509/TLS), ServerInit/pixel format, разбор сообщений клиента, Raw-обновление |
+| `internal/apps/vnc` | `kvmd-vnc` (этапы B1–B3, C1–C4): None/VNCAuth, VeNCrypt/TLS, RFB 3.3/3.5/3.7/3.8, реальный видео-поток (JPEG/Tight/H264), HID через kvmd WS, clipboard-print, ContinuousUpdates/ExtKeys/ExtMouse, resize/rename/LEDs, text-JPEG и Azbuka04 |
+| `internal/apps/vnc/rfb` | протокол RFB: версии, security types, VeNCrypt, ServerInit/pixel format, `ClientEncodings` (JPEG quality, Tight/JPEG/H264 и pseudo-encodings), QEMU/ContUpdates, extended mouse, запись JPEG/Tight/H264/resize/rename/LEDs, строгая проверка encodings и таймаут SetEncodings |
 | `internal/network` | `GetListenHost`, TCP-сервер с graceful shutdown, лимитом клиентов, `TCP_NODELAY`/keepalive |
 | `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, `AT1_TO_EVDEV`, `X11_TO_AT1`, `KeysymNames`, модификаторы, парсер keymap-файлов и `Symmap`, `TextToKeyEvents` |
 | `internal/mouse` | диапазоны, кнопки, нормализация |
@@ -251,7 +251,7 @@ kvmd-media --run          # или kvmd media --run
 
 ### VNC
 
-Реализован `internal/apps/vnc` + подкоманда `kvmd vnc`/`kvmd-vnc` (этапы B1–B3):
+Реализован `internal/apps/vnc` + подкоманда `kvmd vnc`/`kvmd-vnc` (этапы B1–B3 и C1–C4):
 
 - TCP-сервер из `internal/network`: `vnc.server.host/port/max_clients/no_delay`
   и keepalive (`idle`/`interval`/`count` через `SetKeepAliveConfig`);
@@ -282,21 +282,49 @@ kvmd-media --run          # или kvmd media --run
   и/или `VeNCrypt/Plain`/`VeNCrypt/VNCAuth`;
 - для RFB 3.3 None не отправляется `SecurityResult` (по спецификации), для
   VNCAuth — отправляется; reason при отказе пишется только в 3.8+;
-- `ServerInit`: 800×600, 32bpp TrueColor, имя `PiKVM`;
+- `ServerInit`: размер и имя берутся из общего `SharedParams` (по умолчанию
+  800×600, `PiKVM`), 32bpp TrueColor;
+- `SetEncodings` обязателен: клиент должен прислать Tight или JPEG и один из
+  pseudo-encodings качества JPEG, иначе соединение закрывается; без
+  `SetEncodings` за 5 секунд соединение также закрывается. Диагностический Raw
+  остаётся только в опции `AllowRaw` для unit-тестов;
+- поддерживаются `RESIZE` (-223), `RENAME` (-307), `LEDS_STATE` (-261),
+  `EXT_KEYS` (-258), `EXT_MOUSE` (-316), `CONT_UPDATES` (-313), Tight-JPEG (7),
+  JPEG (21) и H264 (50); pseudo-rect для ContUpdates/ExtKeys/ExtMouse
+  отправляются сразу после `SetEncodings`;
 - main loop: `SetPixelFormat`, `SetEncodings`, `FramebufferUpdateRequest`,
-  `KeyEvent`, `PointerEvent`, `ClientCutText`; на запрос кадра отдаётся один
-  чёрный Raw-прямоугольник в запрошенном размере (пока без видео/рендера).
+  `KeyEvent`, `PointerEvent` (+ extended кнопки), `ClientCutText`,
+  `EnableContinuousUpdates` (150) и QEMU Extended Key Event (255); вместо
+  игнорирования ввода вызываются хуки `rfb.Handler`;
+- HID: после auth и `SetEncodings` открывается kvmd WS (`stream=1`),
+  применяются `hid.set_params(mouse_output)` и
+  `streamer.set_params(quality, desired_fps)`. Keysym → evdev через `Symmap`,
+  отслеживание Shift/AltGr/Ctrl, fake Shift для JUMP; мышь remap в
+  `-32768…32767`, left/right/middle/back/forward, колесо с `vnc.scroll_rate`,
+  подавление неизменившихся событий; QEMU AT1 → evdev; Alt+Alt+P печатает
+  clipboard через `/hid/print`;
+- видео: порядок источников H264 memsink → JPEG memsink → HTTP `/stream`,
+  очередь на 10 кадров с вытеснением старых, coalescing H264-дельт и ожидание
+  keyframe. JPEG отправляется как JPEG при поддержке клиентом, иначе Tight-JPEG;
+  текстовые кадры («Waiting for stream …», «Resolution changed …») рендерятся
+  шрифтом Azbuka04 (20 px, отступ 20×20). Resize уходит pseudo-rect при
+  поддержке RESIZE, иначе клиент получает текст с просьбой переподключиться;
+- `RENAME` обновляется из WS-события `info.node.host`, `LEDS_STATE` — из
+  `hid.keyboard.leds`; при отключении клиента закрываются kvmd WS и HTTP/stream
+  (memsink закрывается через `Close`).
 
-Тесты: unit RFB (версии 3.3/3.5/3.7/3.8, security types, VeNCrypt 0.2,
-разбор OpenSSL cipher list, ServerInit, Raw), DES golden-вектор, разбор
-сообщений и интеграционные тесты с fake kvmd Unix-сокетом (None/VNCAuth,
-VeNCrypt None/Plain/VNCAuth, X509Plain/X509VNCAuth/X509None, TLSPlain,
-отказы, 3.3, чёрный кадр). Для TLS используется самоподписанный сертификат
-и Go TLS-клиент.
+Тесты: unit RFB (версии, security types, VeNCrypt, OpenSSL cipher list,
+ServerInit, таблица encodings и JPEG quality, Tight length, pseudo-rect,
+QEMU/extended mouse, таймаут SetEncodings), DES golden-вектор, unit
+видео-пайплайна (очередь, coalescing, text-JPEG), fake WS и fake HTTP
+multipart-streamer, race-тест конкурентной отправки в WS, H264+resize,
+интеграционный E2E (None/VNCAuth/VeNCrypt/TLS, реальный JPEG-поток, клавиши,
+мышь, колесо, extended buttons, clipboard-print, rename/LEDs/ContUpdates).
+Для TLS используется самоподписанный сертификат и Go TLS-клиент.
 
 Ограничения этапа: anonymous TLS не поддерживается (`TLS*` используют
-X.509-сертификат); HID/клавиатура/мышь и реальный видеопоток появятся на
-следующих этапах.
+X.509-сертификат); магия `/switch` (стрелки/цифры) не реализована — это
+вне scope, Alt+Alt+P поддерживается.
 
 ### Логи
 
@@ -377,7 +405,6 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/apps/ipmi` — RMCP/RMCP+.
-- `internal/apps/vnc` — реальный прокси HID/видео (этапы B1–B3 уже реализованы).
 - `oled`, `watchdog`, `localhid`.
 - `edidconf`, `ngxmkconf`, `swapfiles`.
 
