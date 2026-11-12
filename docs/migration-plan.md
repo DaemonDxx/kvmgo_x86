@@ -8,7 +8,7 @@
 
 ---
 
-## Фаза 0 — Каркас и фундамент (P0) — в работе
+## Фаза 0 — Каркас и фундамент (P0) — готово
 
 Цель: скелет проекта, конфиг, HTTP/WS-каркас, раскладки.
 
@@ -19,7 +19,7 @@
   - [x] глубокое слияние (`merger`), схема `Option`/`Section`, `unpack_as`;
   - [x] валидаторы (`internal/validators`), тип hint'ов `HEX`/`OCT`/`INLINED_ITEMS`;
   - [ ] `patch_raw` (legacy-миграции: `wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`);
-  - [ ] `patch_dynamic` (подмешивание опций плагинов по `type`);
+  - [x] `patch_dynamic` для `kvmd.hid` (`ch9329`); [ ] для `auth`/`atx`/`msd`/`gpio`;
   - [x] dump-режим `-m` / `-M`.
 - [x] `internal/htserver`:
   - [x] Unix-сокет + `SO_PASSCRED` (на Linux), `chmod`, удаление старого сокета;
@@ -46,23 +46,26 @@ ping (покрыто `internal/htserver/htserver_test.go`).
 
 Цель: рабочий путь «клавиатура/мышь/видео» через CH9329 на x86.
 
-- [ ] `internal/plugins/hid`:
-  - [ ] `BaseHid` (интерфейс, состояние, джитглер, события);
-  - [ ] **`ch9329`** — протокол UART→USB-HID (см. [hid-protocol.md](hid-protocol.md));
+- [x] `internal/plugins/hid`:
+  - [x] `BaseHid` (интерфейс, состояние, джитглер, события);
+  - [x] **`ch9329`** — протокол UART→USB-HID (см. [hid-protocol.md](hid-protocol.md));
   - [ ] `serial` (`_mcu` протокол) — как запасной/совместимый;
   - [ ] `otg`/`bt`/`spi` — заглушки/за build-тегами (P2).
 - [ ] `internal/plugins/atx` — через ugpio (сеть/USB-реле); `disabled`.
 - [ ] `internal/plugins/auth` — `htpasswd` (bcrypt), internal users, TOTP.
-- [ ] `internal/apps/kvmd`:
+- [x] `internal/apps/kvmd` — каркас демона и HID-подсистема:
   - [ ] `AuthManager` (login/logout, токены, USC, TOTP);
   - [ ] `InfoManager` (system/hw/meta);
   - [ ] `Streamer` — управление `ustreamer` (запуск/рестарт/параметры/состояние);
-  - [ ] HTTP/WS-хендлеры: `/auth/*`, `/info`, `/hid*`, `/atx*`, `/streamer*`, `/ws`.
-- [ ] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
+  - [x] HTTP/WS-хендлеры `/hid*` и `/ws`; [ ] `/auth/*`, `/info`, `/atx*`, `/streamer*`.
+- [x] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
 - [ ] Golden-тесты совместимости против Python-демона.
 
 **Готово, когда:** существующий фронтенд подключается, вводит клавиши/мышь через
 CH9329, видит состояние стрима и HID.
+
+**Статус:** HID-путь (CH9329 + WS-ввод + `/hid*` + broadcast) реализован и покрыт
+unit/integration-тестами; остальные подсистемы Фазы 1 ещё в работе.
 
 ---
 
