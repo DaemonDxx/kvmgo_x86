@@ -26,7 +26,7 @@
   - [x] реестр `(method, path, authRequired, allowUSC, handler)` + мидлвари;
   - [x] JSON-конверт `{"ok","result"}` / `{"ok":false,"result":{"error","error_msg"}}`;
   - [x] WS: текстовые события и бинарные кадры, heartbeat, broadcast;
-  - [x] access-log (упрощённый формат; точный nginx-формат — позже).
+  - [x] access-log в формате `aiohttp.AccessLogger` (директивы `%a`/`%t`/`%P`/`%r`/`%s`/`%b`/`%T`/`%Tf`/`%D`/`%{X}i`/`%{X}o`, `%P` — auth-info).
 - [x] `internal/htclient` — WS/HTTP-клиент (замена `clients/`).
 - [x] `internal/{logging,aioproc,aiotools,tools,env}`; [x] `fsnotify` (обёртка без рантайм-потребителей).
 - [x] `internal/keyboard` — генератор `cmd/genkeymap` из `keymap.csv` + `KEYMAP`/`WEB_TO_EVDEV`.
@@ -86,21 +86,26 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 
 ## Фаза 2 — Полный функционал kvmd (P1)
 
-- [ ] ~~`internal/plugins/msd` — OTG (build-tag) / `disabled` (x86 по умолчанию)~~ — **вне scope** (остаётся `disabled`).
-- [ ] ~~`internal/plugins/ugpio` — все 20+ драйверов~~ — **вне scope** (подсистема `/gpio*` не требуется).
-- [ ] `internal/apps/kvmd`:
+- [x] ~~`internal/plugins/msd` — OTG (build-tag) / `disabled` (x86 по умолчанию)~~ — **вне scope** (остаётся `disabled`).
+- [x] ~~`internal/plugins/ugpio` — все 20+ драйверов~~ — **вне scope** (подсистема `/gpio*` не требуется).
+- [x] `internal/apps/kvmd`:
   - [x] `snapshoter` — периодические снапшоты `kvmd.snapshot` (idle/live-интервалы,
     wakeup через HID, ретраи, удержание `ustreamer` во время снапшота);
-  - [x] `logreader` (через `journalctl`); [ ] ~~`alerts`~~ — **вне scope**
+  - [x] `logreader` (через `journalctl`); [x] ~~`alerts`~~ — **вне scope**
     (донат-баннер, зависит от `kvmd-pst`); (`switch` — вне scope, см. ниже);
   - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`); развёрнутый клиент `kvmd-fan.sock` — **вне scope** (`monitored=false`);
   - [x] `api/export` (Prometheus metrics; без gpio-метрик);
-  - [ ] ~~`api/redfish` (root/atx/msd)~~ — **вне scope**.
-- [ ] ~~Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime`~~ — **вне scope** (`forbidden` уже есть).
-- [ ] Раздел `/streamer/ocr` и `kvmd.ocr` — **исключены** (ADR-006).
+  - [x] ~~`api/redfish` (root/atx/msd)~~ — **вне scope**.
+- [x] ~~Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime`~~ — **вне scope** (`forbidden` уже есть).
+- [x] Раздел `/streamer/ocr` и `kvmd.ocr` — **исключены** (ADR-006).
 
 **Готово, когда:** достигнут паритет REST+WS API с Python-версией (кроме OCR и
 исключённых фич), golden-тесты зелёные.
+
+**Статус:** критерий готовности достигнут. Access-log пишется в формате
+`aiohttp.AccessLogger` (с auth-info в `%P`), `GET /export/prometheus/metrics`
+покрыт golden-сценарием `base`; все пункты чеклиста закрыты, оставшиеся
+помечены как **вне scope**.
 
 ---
 

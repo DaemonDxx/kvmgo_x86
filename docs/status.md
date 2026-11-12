@@ -3,8 +3,8 @@
 Актуально на момент завершения **Фазы 0**, HID-части и auth-слоя **Фазы 1**,
 info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 (`Params`, `Runner`, `Streamer`, HTTP API и stream-контроллер), снапшотера
-(`kvmd.snapshot`), ATX-подсистемы (тип `disabled`; `gpio` — только опции конфига)
-и MSD-подсистемы (тип `disabled`; `otg` — только опции конфига).
+(`kvmd.snapshot`), ATX-подсистемы (тип `disabled`; `gpio` — только опции конфига),
+MSD-подсистемы (тип `disabled`; `otg` — только опции конфига) и **Фазы 2**.
 
 ## Что уже реализовано
 
@@ -14,7 +14,7 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 | `cmd/genkeymap` | генератор `internal/keyboard/mappings.go` из `keymap.csv` |
 | `internal/config` | загрузка YAML, слияние (main + legacy auth + override.d + override), схема `Option`/`Scheme`/`Section`, `unpack_as`, валидаторы, `patch_raw` (legacy-миграции), dump `-m`/`-M` с hint'ами `HEX`/`OCT`/`INLINED_ITEMS`, `PatchDynamic` для `kvmd.hid`, `kvmd.atx`, `kvmd.msd` и `kvmd.auth` |
 | `internal/validators` | базовые, пути, auth, сеть, железо, KVM, HID, ugpio, switch |
-| `internal/htserver` | Unix-сокет (+`SO_PASSCRED` на Linux), HTTP-роутинг, JSON-конверт, WS (текст/бинарь), heartbeat, broadcast, access-log |
+| `internal/htserver` | Unix-сокет (+`SO_PASSCRED` на Linux), HTTP-роутинг, JSON-конверт, WS (текст/бинарь), heartbeat, broadcast, access-log в формате `aiohttp.AccessLogger` |
 | `internal/htclient` | HTTP/WS-клиент поверх Unix-сокетов: User-Agent, конверт ошибок, `GetResult`/`PostResult`, JSON-события и бинарные кадры |
 | `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, модификаторы |
 | `internal/mouse` | диапазоны, кнопки, нормализация |
@@ -171,6 +171,18 @@ HTTP/WS-обвязка:
 - golden не покрывает (в capture-контейнере нет journald), есть unit-тесты на
   разбор JSON, аргументы и ошибки.
 
+### Access log
+
+Реализован `internal/htserver/access_log.go` — рендерер строки
+`kvmd.server.access_log_format` по правилам `aiohttp.AccessLogger`:
+
+- директивы `%%`, `%a`, `%t`, `%P`, `%r`, `%s`, `%b`, `%T`, `%Tf`, `%D`,
+  `%{X}i`, `%{X}o`, `%{X}e`; неизвестные директивы печатаются как есть;
+- `%P` переопределён на auth-info запроса (`user (xhdr)`, `user (token)`,
+  `- (token)`, `user (basic)`, `user[uid] (unix)`), как в Python;
+- на каждый запрос middleware пишет ровно одну строку `logger.Info(line)`;
+- формат по умолчанию совпадает с `kvmd/apps/_scheme.py`.
+
 ### Prometheus metrics
 
 Реализован `GET /export/prometheus/metrics` (`exportapi.go`):
@@ -179,13 +191,16 @@ HTTP/WS-обвязка:
 - метрики ATX (`pikvm_atx_enabled`, `pikvm_atx_power`) и info
   (`pikvm_hw_*`, `pikvm_fan_*`), рекурсивное разворачивание state;
 - gpio-метрики не отдаются (ugpio вне scope);
-- `kvmd.prometheus.auth.enabled=false` делает эндпоинт неаутентифицируемым.
+- `kvmd.prometheus.auth.enabled=false` делает эндпоинт неаутентифицируемым;
+- `GET /export/prometheus/metrics` покрыт golden-сценарием `base`
+  (`text/plain`; волатильные значения `pikvm_hw_{cpu,mem,temp,uptime}_*`
+  нормализуются, `pikvm_atx_*`/`pikvm_fan_*` и имена метрик сравниваются строго).
 
 ### Golden-тесты
 
 Срез №1 покрывает реализованные подсистемы (HID, auth, info, streamer, ATX
-`disabled`, MSD `disabled`) без железа. Канон снимается с Python `kvmd` в
-лёгком Docker-образе
+`disabled`, MSD `disabled`, Prometheus metrics) без железа. Канон снимается с
+Python `kvmd` в лёгком Docker-образе
 (`testdata/golden/capture/Dockerfile`) с детерминированным конфигом и
 fake-`/proc`/`/sys`; Go-тест запускает демон с тем же конфигом и сравнивает
 ответы после нормализации волатильных полей. Подробности и список найденных
@@ -201,7 +216,7 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 
 ## Ещё не реализовано (следующие шаги)
 
-- Точный nginx-совместимый формат access-log.
+Нет — чеклист Фазы 2 закрыт.
 
 ## Вне scope
 
@@ -294,7 +309,9 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=
 - Если файл TOTP-секрета отсутствует, TOTP считается выключенным (в Python это была
   бы ошибка чтения); пустой файл также означает «TOTP выключен».
 - Внешние auth-бэкенды (`http`/`ldap`/`pam`/`radius`/`onetime`) пока не реализованы.
-- Access-log пока в упрощённом формате (метод/путь/статус/размер/длительность).
+- В access-log `%b` — размер тела ответа (`gin.ResponseWriter.Size`), тогда как
+  `aiohttp.AccessLogger` печатает все записанные байты вместе с заголовками;
+  остальные директивы и формат строки совпадают.
 - Динамические опции подмешиваются для `kvmd.hid` и `kvmd.auth`; для
   `otg`/`serial`/`spi`/`bt` используется общий набор HID-опций, а в рантайме
   поддерживается только `ch9329`.
