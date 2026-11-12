@@ -20,6 +20,7 @@ import (
 	"github.com/pikvm/pikvmgo/internal/plugins/auth/htpasswd"
 	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
 	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
+	msdregistry "github.com/pikvm/pikvmgo/internal/plugins/msd/registry"
 )
 
 func testPluginOptions(section, name string) (config.Scheme, error) {
@@ -30,6 +31,8 @@ func testPluginOptions(section, name string) (config.Scheme, error) {
 		return hidregistry.Options(section, name)
 	case "atx":
 		return atxregistry.Options(section, name)
+	case "msd":
+		return msdregistry.Options(section, name)
 	default:
 		return nil, &unknownPluginError{section: section, name: name}
 	}

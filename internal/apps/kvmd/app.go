@@ -20,6 +20,8 @@ import (
 	atxregistry "github.com/pikvm/pikvmgo/internal/plugins/atx/registry"
 	"github.com/pikvm/pikvmgo/internal/plugins/hid"
 	"github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
+	"github.com/pikvm/pikvmgo/internal/plugins/msd"
+	msdregistry "github.com/pikvm/pikvmgo/internal/plugins/msd/registry"
 	"github.com/pikvm/pikvmgo/internal/version"
 )
 
@@ -32,6 +34,7 @@ type App struct {
 	info       *info.InfoManager
 	hid        hid.BaseHid
 	atx        atx.BaseAtx
+	msd        msd.BaseMsd
 	streamer   *streamer.Streamer
 	keymapPath string
 
@@ -69,6 +72,20 @@ func NewWithAtx(
 	st *streamer.Streamer,
 	ax atx.BaseAtx,
 ) (*App, error) {
+	return NewWithPlugins(cfg, logger, h, st, ax, nil)
+}
+
+// NewWithPlugins constructs the daemon with injected ATX and MSD backends
+// (used by tests). Nil backends are selected from kvmd.atx.type and
+// kvmd.msd.type.
+func NewWithPlugins(
+	cfg *config.Section,
+	logger *slog.Logger,
+	h hid.BaseHid,
+	st *streamer.Streamer,
+	ax atx.BaseAtx,
+	md msd.BaseMsd,
+) (*App, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -88,6 +105,13 @@ func NewWithAtx(
 	if ax == nil {
 		var err error
 		ax, err = atxregistry.New(kvmdCfg.Section("atx"), logger)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if md == nil {
+		var err error
+		md, err = msdregistry.New(kvmdCfg.Section("msd"), logger)
 		if err != nil {
 			return nil, err
 		}
@@ -121,6 +145,7 @@ func NewWithAtx(
 		info:              info.New(cfg),
 		hid:               h,
 		atx:               ax,
+		msd:               md,
 		streamer:          st,
 		keymapPath:        keymapPath,
 		streamForever:     streamForever,
@@ -130,6 +155,7 @@ func NewWithAtx(
 	app.registerWebSocket()
 	app.registerHIDAPI()
 	app.registerATXAPI()
+	app.registerMSDAPI()
 	app.registerAuthAPI()
 	app.registerInfoAPI()
 	app.registerStreamerAPI()
@@ -173,6 +199,7 @@ func (a *App) registerWebSocket() {
 			}
 			a.info.TriggerState()
 			a.atx.TriggerState()
+			a.msd.TriggerState()
 			a.streamer.TriggerState()
 			a.streamerNotifier.Notify()
 			return nil
@@ -202,6 +229,10 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	defer a.atx.Cleanup()
+	if err := a.msd.Start(ctx); err != nil {
+		return err
+	}
+	defer a.msd.Cleanup()
 
 	streamCtx, streamCancel := context.WithCancel(ctx)
 	streamDone := make(chan struct{})
@@ -231,6 +262,13 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		for state := range atxStates {
 			a.srv.Broadcast("atx", state)
+		}
+	}()
+
+	msdStates := a.msd.PollState(ctx)
+	go func() {
+		for state := range msdStates {
+			a.srv.Broadcast("msd", state)
 		}
 	}()
 

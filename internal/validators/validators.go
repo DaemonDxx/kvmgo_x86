@@ -354,6 +354,38 @@ func PrintableFilename(arg any) (any, error) {
 	return filterPrintable(name, "_", 255), nil
 }
 
+// MsdImageName is valid_msd_image_name.
+func MsdImageName(allowEject bool) Coercer {
+	return func(arg any) (any, error) {
+		s, err := StrippedString(arg)
+		if err != nil {
+			return nil, err
+		}
+		raw := s.(string)
+		if raw == "" {
+			if allowEject {
+				return "", nil
+			}
+			return nil, RaiseError(arg, "MSD image name")
+		}
+		rawParts := strings.Split(raw, "/")
+		parts := make([]string, 0, len(rawParts))
+		for _, part := range rawParts {
+			if part == "" {
+				continue
+			}
+			if strings.ContainsRune(part, 0) || strings.HasPrefix(part, ".") || part == "lost+found" {
+				return nil, RaiseError(part, "MSD image name")
+			}
+			parts = append(parts, filterPrintable(part, "_", 255))
+		}
+		if len(parts) == 0 {
+			return nil, RaiseError(arg, "MSD image name")
+		}
+		return strings.Join(parts, "/"), nil
+	}
+}
+
 func filterPrintable(s, replace string, limit int) string {
 	if len(s) > limit {
 		s = s[:limit]

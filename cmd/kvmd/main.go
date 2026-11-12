@@ -16,6 +16,7 @@ import (
 	atxregistry "github.com/pikvm/pikvmgo/internal/plugins/atx/registry"
 	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
 	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
+	msdregistry "github.com/pikvm/pikvmgo/internal/plugins/msd/registry"
 )
 
 func main() {
@@ -98,6 +99,8 @@ func pluginOptions(section, name string) (config.Scheme, error) {
 		return hidregistry.Options(section, name)
 	case "atx":
 		return atxregistry.Options(section, name)
+	case "msd":
+		return msdregistry.Options(section, name)
 	default:
 		return nil, fmt.Errorf("Unknown plugin '%s/%s'", section, name)
 	}

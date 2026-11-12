@@ -99,6 +99,11 @@ func MAC(arg any) (any, error) {
 	return strings.ToLower(s.(string)), nil
 }
 
+// URL is valid_url.
+func URL(arg any) (any, error) {
+	return checkReMatch(arg, "HTTP|HTTPS URL", `(?:http|https)://[\[\w]+\S*`, true, false, true)
+}
+
 // SSLCiphers validates a non-empty cipher string.
 // Note: full OpenSSL cipher validation is not available without cgo; this
 // mirrors the "not empty" part of valid_ssl_ciphers.

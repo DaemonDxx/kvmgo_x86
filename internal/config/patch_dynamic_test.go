@@ -8,6 +8,7 @@ import (
 	atxregistry "github.com/pikvm/pikvmgo/internal/plugins/atx/registry"
 	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
 	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
+	msdregistry "github.com/pikvm/pikvmgo/internal/plugins/msd/registry"
 )
 
 func testProvider(section, name string) (config.Scheme, error) {
@@ -18,6 +19,8 @@ func testProvider(section, name string) (config.Scheme, error) {
 		return hidregistry.Options(section, name)
 	case "atx":
 		return atxregistry.Options(section, name)
+	case "msd":
+		return msdregistry.Options(section, name)
 	default:
 		return nil, &unknownPluginError{section: section, name: name}
 	}
@@ -224,6 +227,57 @@ func TestPatchDynamicATXDisabledHasNoExtraOptions(t *testing.T) {
 	atx := cfg.Section("kvmd").Section("atx")
 	if atx.Has("device") {
 		t.Fatal("disabled ATX backend must not add gpio options")
+	}
+}
+
+func TestPatchDynamicMSDOptions(t *testing.T) {
+	main := map[string]any{
+		"kvmd": map[string]any{
+			"hid": map[string]any{"type": "ch9329"},
+			"atx": map[string]any{"type": "disabled"},
+			"msd": map[string]any{"type": "otg"},
+		},
+	}
+	scheme := config.MakeScheme()
+
+	changed, err := config.PatchDynamic(main, nil, scheme, testProvider)
+	if err != nil {
+		t.Fatalf("PatchDynamic() error: %v", err)
+	}
+	if !changed {
+		t.Fatal("PatchDynamic() must report a scheme change")
+	}
+
+	cfg, err := config.Make(main, nil, scheme)
+	if err != nil {
+		t.Fatalf("Make() error: %v", err)
+	}
+	msd := cfg.Section("kvmd").Section("msd")
+	cmd := msd.StringList("remount_cmd")
+	if len(cmd) != 4 || cmd[3] != "{mode}" {
+		t.Fatalf("remount_cmd = %#v", cmd)
+	}
+}
+
+func TestPatchDynamicMSDDisabledHasNoExtraOptions(t *testing.T) {
+	main := map[string]any{
+		"kvmd": map[string]any{
+			"hid": map[string]any{"type": "ch9329"},
+			"atx": map[string]any{"type": "disabled"},
+			"msd": map[string]any{"type": "disabled"},
+		},
+	}
+	scheme := config.MakeScheme()
+	if _, err := config.PatchDynamic(main, nil, scheme, testProvider); err != nil {
+		t.Fatalf("PatchDynamic() error: %v", err)
+	}
+	cfg, err := config.Make(main, nil, scheme)
+	if err != nil {
+		t.Fatalf("Make() error: %v", err)
+	}
+	msd := cfg.Section("kvmd").Section("msd")
+	if msd.Has("remount_cmd") {
+		t.Fatal("disabled MSD backend must not add otg options")
 	}
 }
 
