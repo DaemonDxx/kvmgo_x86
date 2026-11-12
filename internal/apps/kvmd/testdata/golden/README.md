@@ -21,6 +21,7 @@ HTTP (`http/<scenario>/*.json`) — статус, заголовки (`content-t
   `/auth/logout`;
 - `/streamer`, `/streamer/snapshot`, `/streamer/set_params`,
   `/streamer/reset`;
+- `/export/prometheus/metrics` (`text/plain`, Prometheus gauges);
 - ошибки валидаторов, `401`/`403`, неизвестный маршрут (`404: Not Found`).
 
 WebSocket (`ws/base.json`) — события при подключении (`loop`, `hid`,
@@ -89,7 +90,12 @@ Go использует `PIKVMGO_ETC_PREFIX`, `PIKVMGO_SYSFS_PREFIX` и
 - все `online` в состоянии HID — bool;
 - `hid.inactivity` — число;
 - токен в `auth_token` и порядок атрибутов cookie;
-- отсутствующие/платформенные поля `hw.health` сравниваются по ключам и типам.
+- отсутствующие/платформенные поля `hw.health` сравниваются по ключам и типам;
+- в `text/plain`-ответе `/export/prometheus/metrics` значения метрик
+  `pikvm_hw_{cpu,mem,temp,uptime}_*` заменяются на `<number>`, а `base64`
+  пересчитывается из нормализованного текста. Имена метрик,
+  `pikvm_atx_*`/`pikvm_fan_*` и остальные `pikvm_hw_*` (например, throttling)
+  сравниваются строго.
 
 Остальное (включая `uptime`, параметры стримера, `hw.platform`, ошибки и
 статусы) сравнивается строго.

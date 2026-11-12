@@ -44,6 +44,17 @@ def normalize(value: object, path: tuple[str, ...] = ()) -> object:
     makes `make golden-capture` reproducible in CI.
     """
     if isinstance(value, dict):
+        if is_plain_text_body(value):
+            out = {}
+            text = normalize_prometheus_text(str(value.get("text", "")))
+            for key, item in value.items():
+                if key == "text":
+                    out[key] = text
+                elif key == "base64":
+                    out[key] = base64.b64encode(text.encode("utf-8")).decode("ascii")
+                else:
+                    out[key] = normalize(item, path + (key,))
+            return out
         out = {}
         for key, item in value.items():
             if key == "set-cookie":
@@ -70,6 +81,24 @@ def normalize(value: object, path: tuple[str, ...] = ()) -> object:
             return "<number>"
         return value
     return value
+
+
+PROMETHEUS_VOLATILE_RE = re.compile(
+    r"(?m)^(pikvm_hw_(?:cpu|mem|temp|uptime)(?:_\w+)*)\s+\S+$",
+)
+
+
+def is_plain_text_body(value: dict) -> bool:
+    content_type = value.get("content_type")
+    return (
+        isinstance(content_type, str)
+        and content_type.startswith("text/plain")
+        and "text" in value
+    )
+
+
+def normalize_prometheus_text(text: str) -> str:
+    return PROMETHEUS_VOLATILE_RE.sub(r"\1 <number>", text)
 
 
 def normalize_cookies(value: object) -> object:

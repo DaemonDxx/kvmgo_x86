@@ -534,6 +534,22 @@ func runGoldenWSAuth(t *testing.T, goldenDir string, scenario goldenScenario, so
 func normalizeGolden(value any, path []string) any {
 	switch typed := value.(type) {
 	case map[string]any:
+		if isPlainTextBody(typed) {
+			out := make(map[string]any, len(typed))
+			text, _ := typed["text"].(string)
+			text = normalizePrometheusText(text)
+			for key, item := range typed {
+				switch key {
+				case "text":
+					out[key] = text
+				case "base64":
+					out[key] = base64.StdEncoding.EncodeToString([]byte(text))
+				default:
+					out[key] = normalizeGolden(item, append(path, key))
+				}
+			}
+			return out
+		}
 		out := make(map[string]any, len(typed))
 		for key, item := range typed {
 			if key == "set-cookie" {
@@ -570,6 +586,18 @@ func normalizeGolden(value any, path []string) any {
 	default:
 		return value
 	}
+}
+
+var prometheusVolatileRe = regexp.MustCompile(`(?m)^(pikvm_hw_(?:cpu|mem|temp|uptime)(?:_\w+)*)\s+\S+$`)
+
+func isPlainTextBody(value map[string]any) bool {
+	contentType, _ := value["content_type"].(string)
+	_, hasText := value["text"]
+	return hasText && strings.HasPrefix(contentType, "text/plain")
+}
+
+func normalizePrometheusText(text string) string {
+	return prometheusVolatileRe.ReplaceAllString(text, "$1 <number>")
 }
 
 func normalizeCookies(value any) any {

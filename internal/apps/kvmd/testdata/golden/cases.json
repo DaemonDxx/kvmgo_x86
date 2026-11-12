@@ -262,6 +262,11 @@
           "path": "/streamer/snapshot"
         },
         {
+          "name": "prometheus-metrics",
+          "method": "GET",
+          "path": "/export/prometheus/metrics"
+        },
+        {
           "name": "unknown-route",
           "method": "GET",
           "path": "/nope"
