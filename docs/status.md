@@ -4,14 +4,19 @@
 info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 (`Params`, `Runner`, `Streamer`, HTTP API и stream-контроллер), снапшотера
 (`kvmd.snapshot`), ATX-подсистемы (тип `disabled`; `gpio` — только опции конфига),
-MSD-подсистемы (тип `disabled`; `otg` — только опции конфига) и **Фазы 2**.
+MSD-подсистемы (тип `disabled`; `otg` — только опции конфига), **Фазы 2** и
+начала **Фазы 3** (dispatcher подкоманд и утилиты `htpasswd`/`totp`/`override`).
 
 ## Что уже реализовано
 
 | Пакет / файл | Состояние |
 |---|---|
-| `cmd/kvmd` | точка входа: флаги `--main-config`, `--legacy-auth-config`, `--override-dir`, `--override-config`, `-m`, `-M`, `--run`; загрузка/динамика конфига, запуск `internal/apps/kvmd` |
+| `cmd/kvmd` | dispatcher: основной демон и подкоманды `htpasswd`/`totp`/`override`; запуск через `kvmd-*` symlink тоже поддерживается |
 | `cmd/genkeymap` | генератор `internal/keyboard/mappings.go` из `keymap.csv` |
+| `internal/apps/common` | общие config-флаги (`--main-config`, `--override-*`), разрешение конфига с `patch_raw`/`patch_dynamic` |
+| `internal/apps/htpasswd` | `kvmd-htpasswd`: `list`/`add`/`set`/`del`, атомарная запись файла, SSHA-512 |
+| `internal/apps/totp` | `kvmd-totp`: `init`/`show`/`del`, генерация секрета, otpauth-URI и ASCII QR |
+| `internal/apps/override` | `kvmd-override`: `-s key=value`, слияние с сохранением комментариев и проверка результата |
 | `internal/config` | загрузка YAML, слияние (main + legacy auth + override.d + override), схема `Option`/`Scheme`/`Section`, `unpack_as`, валидаторы, `patch_raw` (legacy-миграции), dump `-m`/`-M` с hint'ами `HEX`/`OCT`/`INLINED_ITEMS`, `PatchDynamic` для `kvmd.hid`, `kvmd.atx`, `kvmd.msd` и `kvmd.auth` |
 | `internal/validators` | базовые, пути, auth, сеть, железо, KVM, HID, ugpio, switch |
 | `internal/htserver` | Unix-сокет (+`SO_PASSCRED` на Linux), HTTP-роутинг, JSON-конверт, WS (текст/бинарь), heartbeat, broadcast, access-log в формате `aiohttp.AccessLogger` |
@@ -171,6 +176,26 @@ HTTP/WS-обвязка:
 - golden не покрывает (в capture-контейнере нет journald), есть unit-тесты на
   разбор JSON, аргументы и ошибки.
 
+### Утилиты и подкоманды
+
+`cmd/kvmd` теперь является dispatcher'ом. Поддерживаются оба варианта запуска:
+
+```bash
+kvmd htpasswd list
+kvmd-totp show            # symlink на kvmd (make build создаёт его)
+```
+
+`kvmd-htpasswd` повторяет поведение Python-утилиты: `list`, `add`, `set`, `del`,
+`-i/--read-stdin`, `-q/--quiet`, атомарная замена файла с сохранением режима.
+Новые пароли пишутся как `{SSHA512}` с случайной солью.
+
+`kvmd-totp` поддерживает `init`, `show`, `del`, `-f/--force`, `-n/--name`;
+секрет — base32, для `show` печатаются otpauth-URI и ASCII QR-код.
+
+`kvmd-override -s key=value ...` собирает вложенный override, сохраняет
+комментарии существующего YAML, проверяет итоговый конфиг и только после этого
+атомарно заменяет файл.
+
 ### Access log
 
 Реализован `internal/htserver/access_log.go` — рендерер строки
@@ -216,7 +241,11 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 
 ## Ещё не реализовано (следующие шаги)
 
-Нет — чеклист Фазы 2 закрыт.
+- `internal/apps/ipmi` — RMCP/RMCP+.
+- `internal/apps/media` — memsink + HTTP/WS.
+- `internal/apps/vnc` — RFB-сервер.
+- `oled`, `watchdog`, `localhid`.
+- `edidconf`, `ngxmkconf`, `swapfiles`.
 
 ## Вне scope
 
@@ -237,13 +266,18 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
   зависит от `kvmd-pst` и в проекте не нужен.
 - `api/redfish` (`/redfish/v1`, root/atx/msd) — DMTF Redfish-интеграция не
   требуется.
+- `NBD`, `PST`, `pstrun` — нужны только для MSD `otg`, switch и alerts,
+  которые уже вне scope.
+- `swctl` — управление KVM-свитчем не требуется.
+- `janus` — остаётся внешним сервисом systemd (ADR-005).
+- Helper `remount` — обслуживает PST/OTG; `swapfiles` остаётся в плане.
 - Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
   `htpasswd` и `forbidden`.
 
 ## Сборка и проверка
 
 ```bash
-make build        # bin/kvmd
+make build        # bin/kvmd + symlinks kvmd-htpasswd/kvmd-totp/kvmd-override
 make gen          # перегенерировать internal/keyboard/mappings.go
 make test         # go test ./...
 make lint         # gofmt + go vet

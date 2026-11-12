@@ -114,14 +114,19 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 - [ ] `internal/apps/vnc` — RFB-сервер (шифрование, кодировки, рендер, шрифты).
 - [ ] `internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL).
 - [ ] `internal/apps/media` — memsink + HTTP/WS.
-- [ ] `internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd).
-- [ ] `internal/apps/pst` + `pstrun`.
-- [ ] ~~`otg`, `otgnet`, `otgmsd`, `otgconf`~~ — **вне scope** (OTG-бэкенды не требуются);
-- [ ] `oled`, `watchdog`, `janus`, `localhid`.
-- [ ] Утилиты: `htpasswd`, `totp`, `edidconf`, `override`, `swctl`, `ngxmkconf`.
-- [ ] Helper'ы: `remount`, `swapfiles`.
+- [x] ~~`internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd)~~ — **вне scope** (нужен только для MSD `otg`).
+- [x] ~~`internal/apps/pst` + `pstrun`~~ — **вне scope** (нужны только для switch и alerts).
+- [x] ~~`otg`, `otgnet`, `otgmsd`, `otgconf`~~ — **вне scope** (OTG-бэкенды не требуются);
+- [ ] `oled`, `watchdog`, `localhid`.
+- [x] `htpasswd`, `totp`, `override` — утилиты и общий dispatcher подкоманд в `cmd/kvmd`.
+- [ ] `edidconf`, `ngxmkconf`.
+- [x] ~~`swctl`~~ — **вне scope** (управление switch).
+- [x] ~~`janus`~~ — **вне scope** (`janus` остаётся внешним по ADR-005).
+- [x] ~~Helper `remount`~~ — **вне scope** (PST/OTG).
+- [ ] Helper `swapfiles`.
 
-**Готово, когда:** все entry points из `setup.py` имеют Go-аналог и проходят smoke-тесты.
+**Готово, когда:** все entry points из `setup.py`, оставшиеся в scope, имеют Go-аналог
+и проходят smoke-тесты.
 
 ---
 
@@ -172,6 +177,11 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
   зависит от `kvmd-pst` и в проекте не нужен.
 - **`api/redfish`** (`/redfish/v1`, root/atx/msd) — DMTF Redfish-интеграция не
   требуется.
+- **`NBD`, `PST`, `pstrun`** — нужны только для MSD `otg`, switch и alerts,
+  которые уже вне scope.
+- **`swctl`** — управление KVM-свитчем не требуется.
+- **`janus`** — остаётся внешним сервисом systemd (ADR-005).
+- **Helper `remount`** — обслуживает PST/OTG; `swapfiles` пока остаётся в плане.
 - **Внешние auth-бэкенды** `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
   `htpasswd` и `forbidden`.
 
