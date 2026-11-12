@@ -23,7 +23,7 @@ func runDaemon(args []string) int {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Usage: kvmd [options] [command]")
-		fmt.Fprintln(fs.Output(), "Commands: htpasswd, totp, override")
+		fmt.Fprintln(fs.Output(), "Commands: htpasswd, totp, override, media")
 		fmt.Fprintln(fs.Output(), "Options:")
 		fs.PrintDefaults()
 	}

@@ -18,6 +18,8 @@ func TestDispatch(t *testing.T) {
 		{"kvmd", []string{"--run"}, "", []string{"--run"}},
 		{"kvmd", []string{"-M"}, "", []string{"-M"}},
 		{"kvmd-vnc", nil, "vnc", nil},
+		{"kvmd-media", []string{"--run"}, "media", []string{"--run"}},
+		{"kvmd", []string{"media", "--run"}, "media", []string{"--run"}},
 	}
 	for _, test := range tests {
 		command, rest := dispatch(test.prog, test.args)

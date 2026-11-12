@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pikvm/pikvmgo/internal/apps/htpasswd"
+	"github.com/pikvm/pikvmgo/internal/apps/media"
 	"github.com/pikvm/pikvmgo/internal/apps/override"
 	"github.com/pikvm/pikvmgo/internal/apps/totp"
 	"github.com/pikvm/pikvmgo/internal/logging"
@@ -18,6 +19,7 @@ var commands = map[string]func([]string) int{
 	"htpasswd": htpasswd.Run,
 	"totp":     totp.Run,
 	"override": override.Run,
+	"media":    media.Run,
 }
 
 func main() {

@@ -1,0 +1,17 @@
+[
+  {"name": "zero", "value": "0", "hex": "00000000000000000000000000000000"},
+  {"name": "negative_zero", "value": "-0", "hex": "00000000000000000080000000000000"},
+  {"name": "one", "value": "1", "hex": "0000000000000080ff3f000000000000"},
+  {"name": "one_and_half", "value": "1.5", "hex": "00000000000000c0ff3f000000000000"},
+  {"name": "fractional", "value": "123456.789", "hex": "0048b6f3fd6420f10f40000000000000"},
+  {"name": "billion", "value": "1e9", "hex": "0000000000286bee1c40000000000000"},
+  {"name": "milli", "value": "0.001", "hex": "00e04f8d976e1283f53f000000000000"},
+  {"name": "negative", "value": "-2.75", "hex": "00000000000000b000c0000000000000"},
+  {"name": "timestamp", "value": "1234567890.123", "hex": "00d8f93ea4052c931d40000000000000"},
+  {"name": "tenth", "value": "0.1", "hex": "00d0ccccccccccccfb3f000000000000"},
+  {"name": "tiny_normal", "value": "1e-300", "hex": "00c89ac717fe70ab1a3c000000000000"},
+  {"name": "denormal_min", "value": "5e-324", "hex": "0000000000000080cd3b000000000000"},
+  {"name": "max_double", "value": "1.7976931348623157e308", "hex": "00f8fffffffffffffe43000000000000"},
+  {"name": "positive_inf", "value": "Inf", "hex": "0000000000000080ff7f000000000000"},
+  {"name": "negative_inf", "value": "-Inf", "hex": "0000000000000080ffff000000000000"}
+]

@@ -27,6 +27,7 @@ pikvmgo/
 │   ├── htclient/             # HTTP/WS-клиент для межпроцессного общения
 │   ├── kvmdclient/           # типизированный клиент API kvmd (auth/streamer/hid/atx/ws)
 │   ├── ustreamer/            # HTTP-клиент ustreamer (/state, /snapshot, /stream)
+│   │   └── memsink/         # клиент us_memsink_shared_s (shm/mmap/flock, WaitFrame)
 │   ├── config/               # замена yamlconf: loader, merger, scheme, dump
 │   ├── validators/           # валидаторы значений
 │   ├── logging/              # log/slog + access-log формат
@@ -87,9 +88,9 @@ cmd/kvmd
 Правило: `internal/htserver` не знает о подсистемах; `apps/kvmd` регистрирует
 обработчики и подсистемы через единый интерфейс.
 
-Сетевые демоны (`apps/ipmi`, `apps/media`, `apps/vnc`) используют не сырой
-`htclient`, а типизированные `internal/kvmdclient` и `internal/ustreamer`; это
-исключает дублирование HTTP-логики и парсинга кадров.
+Сетевые демоны используют типизированные клиенты: `apps/vnc` — `kvmdclient` и
+`ustreamer`, `apps/media` — `ustreamer`/`memsink`, `apps/ipmi` — `kvmdclient`.
+Это исключает дублирование HTTP-логики и парсинга кадров.
 
 ## 4. HTTP/WS-слой (`internal/htserver`)
 
@@ -110,6 +111,24 @@ cmd/kvmd
 - **Авторизация:** цепочка проверок `X-KVMD-User/Passwd` → cookie-токен → HTTP Basic →
   Unix-credentials (USC) для разрешённых путей.
 - **Access-log** с кастомным форматом (совместимость с nginx-логами).
+
+### Media (`internal/apps/media` + `internal/ustreamer/memsink`)
+
+`kvmd-media` не ходит в HTTP-API ustreamer: кадры забираются напрямую из
+POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
+
+- ABI `us_memsink_shared_s` версии 11: 176 байт метаданных + data-область
+  (`jpeg` 4 MiB, `h264` 2 MiB, `raw` 8 MiB); открытие через `/dev/shm/<obj>`,
+  `mmap`, `flock` с таймаутами.
+- `WaitFrame` повторяет `_wait_frame` из `ustreamer/python/src/ustreamer.c`:
+  обновляет `client_magic`/`last_client_ts`, пропускает неизменившийся `id`,
+  поддерживает `drop_same_frames`, выставляет `wants.key`.
+- `long double` в ABI платформозависим: x87 80-bit на `linux/amd64` и
+  IEEE binary128 на `linux/arm64`; оба варианта дают `sizeof == 176`.
+- HTTP `GET /` описывает доступные форматы, WS `/ws` работает в pure-режиме
+  (`?video=...`, сырые binary-кадры) и обычном (`op 1` + key-byte + data).
+- Один reader-горутина на формат, клиентская очередь на 32 кадра; переполнение
+  очищает очередь и запрашивает keyframe. Без клиентов sink не открывается.
 
 ## 5. Конкурентность
 

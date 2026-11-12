@@ -85,6 +85,7 @@ type WsCloseHandler func(*WsSession)
 type WsOptions struct {
 	Path         string
 	Session      func(*gin.Context) map[string]any
+	Validate     func(*gin.Context) error
 	OnOpen       WsOpenHandler
 	OnClose      WsCloseHandler
 	AuthRequired *bool
@@ -205,6 +206,12 @@ func (s *Server) AddWS(opts WsOptions) {
 			WriteError(c, err)
 			return
 		}
+		if opts.Validate != nil {
+			if err := opts.Validate(c); err != nil {
+				WriteError(c, err)
+				return
+			}
+		}
 		conn, err := s.upgrader.Upgrade(c.Writer, c.Request, nil)
 		if err != nil {
 			s.logger.Warn("websocket upgrade failed", "err", err)
@@ -287,6 +294,13 @@ func (s *Server) Sessions() []*WsSession {
 		out = append(out, ws)
 	}
 	return out
+}
+
+// CloseSessions closes every active websocket session.
+func (s *Server) CloseSessions() {
+	for _, ws := range s.Sessions() {
+		_ = ws.Close()
+	}
 }
 
 // Run serves HTTP/WS on a Unix socket until ctx is cancelled.

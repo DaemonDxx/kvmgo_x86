@@ -6,13 +6,14 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 (`kvmd.snapshot`), ATX-подсистемы (тип `disabled`; `gpio` — только опции конфига),
 MSD-подсистемы (тип `disabled`; `otg` — только опции конфига), **Фазы 2** и
 начала **Фазы 3** (dispatcher подкоманд и утилиты `htpasswd`/`totp`/`override`,
-общая клиентская база `kvmdclient`/`ustreamer`, keymap/symmap и TCP-утилиты).
+общая клиентская база `kvmdclient`/`ustreamer`, keymap/symmap, TCP-утилиты и
+media-демон с memsink).
 
 ## Что уже реализовано
 
 | Пакет / файл | Состояние |
 |---|---|
-| `cmd/kvmd` | dispatcher: основной демон и подкоманды `htpasswd`/`totp`/`override`; запуск через `kvmd-*` symlink тоже поддерживается |
+| `cmd/kvmd` | dispatcher: основной демон и подкоманды `htpasswd`/`totp`/`override`/`media`; запуск через `kvmd-*` symlink тоже поддерживается |
 | `cmd/genkeymap` | генератор `internal/keyboard/mappings.go` и `keysyms.go` из `keymap.csv`, `keysyms.csv` и `keysym_unicode.csv` |
 | `internal/apps/common` | общие config-флаги (`--main-config`, `--override-*`), разрешение конфига с `patch_raw`/`patch_dynamic` |
 | `internal/apps/htpasswd` | `kvmd-htpasswd`: `list`/`add`/`set`/`del`, атомарная запись файла, SSHA-512 |
@@ -24,6 +25,8 @@ MSD-подсистемы (тип `disabled`; `otg` — только опции �
 | `internal/htclient` | HTTP/WS-клиент поверх Unix-сокетов: User-Agent, конверт ошибок, `GetResult`/`PostResult`, JSON-события и бинарные кадры |
 | `internal/kvmdclient` | типизированный клиент kvmd: `Auth.Check`, `Streamer.GetState`/`SetParams`, `Hid.GetKeymaps`/`Print`/`SetParams`, `Atx.GetState`/`SwitchPower`, `Switch.*`; WS-сессия и `op 1…5` |
 | `internal/ustreamer` | HTTP-клиент ustreamer: `/state`, `/snapshot`, `/stream` (`multipart/x-mixed-replace` JPEG), `TempError`/`PermError`, константы форматов |
+| `internal/ustreamer/memsink` | клиент `us_memsink_shared_s` (version 11): точный layout, `shm_open`/`mmap`/`flock`, `WaitFrame`, `wants.key`, `drop_same_frames`, x87/binary128 `long double` |
+| `internal/apps/media` | `kvmd-media`: HTTP `GET /`, WS `/ws` в pure/обычном режиме, fanout кадров из memsink, очередь 32 кадра и запрос keyframe |
 | `internal/network` | `GetListenHost`, TCP-сервер с graceful shutdown, лимитом клиентов, `TCP_NODELAY`/keepalive |
 | `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, `AT1_TO_EVDEV`, `X11_TO_AT1`, `KeysymNames`, модификаторы, парсер keymap-файлов и `Symmap`, `TextToKeyEvents` |
 | `internal/mouse` | диапазоны, кнопки, нормализация |
@@ -192,6 +195,57 @@ HTTP/WS-обвязка:
 Тесты: fake Unix-сокет для kvmd-клиента, fake ustreamer с multipart-потоком,
 unit-тесты парсера раскладок/keysym/printer и TCP-эхо.
 
+### Media
+
+Реализован `internal/apps/media` + подкоманда `kvmd media`/`kvmd-media` —
+аналог `kvmd/apps/media/server.py`:
+
+- memsink-клиент `internal/ustreamer/memsink`:
+  - ABI `us_memsink_shared_s` версии 11: `sizeof == 176`, data с offset 176,
+    magic `0xCAFEBABECAFEBABE`;
+  - `shm_open` через `/dev/shm`, `mmap`, `flock` с `lock_timeout`/`wait_timeout`;
+  - `WaitFrame(keyRequired)` обновляет `client_magic`/`last_client_ts` при
+    каждом захвате блокировки, пропускает неизменившийся `id`, поддерживает
+    `drop_same_frames` и выставляет `wants.key`;
+  - размер data по суффиксу объекта: `jpeg` — 4 MiB, `h264` — 2 MiB,
+    `raw` — 3840×2160×3;
+  - `long double` кодируется как x87 80-bit на x86_64 и как IEEE binary128 на
+    aarch64 (обе раскладки дают `sizeof == 176`); golden-векторы x87 лежат в
+    `testdata/longdouble.json`;
+- HTTP `GET /` отдаёт `{"media":{"video":{...}}}` только для форматов с
+  непустым `media.memsink.<fmt>.sink`; для `h264` добавляется
+  `profile_level_id: 42E01F`;
+- WS `/ws`:
+  - `?video=jpeg|h264` — pure-режим: только сырые binary-кадры, без события
+    `media`, `op 0` игнорируется;
+  - без `video` — событие `media` при подключении, кадры `op 1` + key-byte +
+    data, `op 0` → `op 255`, текстовый `start` переключает формат;
+  - `op 1` запрашивает keyframe для diff-формата (H264);
+- fanout: один reader на формат, очередь клиента 32 кадра; переполнение
+  очищает очередь и выставляет `keyRequired`, H264 delta-кадры не отправляются
+  до keyframe; при отсутствии клиентов sink не открывается;
+- `GET`/WS не требуют авторизации, как и Python media (Unix-сокет).
+
+Тесты: layout/ABI, x87 и binary128 golden, Linux shm-тесты, API/fanout,
+Linux-интеграция «fake shm-writer → media → WS-клиент». На macOS запускаются
+layout/x87/API/fanout, Linux-специфичные тесты прогоняются в Docker на
+`linux/amd64` и `linux/arm64`.
+
+Пример конфига и запуска:
+
+```yaml
+media:
+  memsink:
+    jpeg:
+      sink: "kvmd::ustreamer::jpeg"
+    h264:
+      sink: "kvmd::ustreamer::h264"
+```
+
+```bash
+kvmd-media --run          # или kvmd media --run
+```
+
 ### Логи
 
 Реализован `internal/apps/kvmd/logreader.go` + `logapi.go`:
@@ -271,7 +325,6 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/apps/ipmi` — RMCP/RMCP+.
-- `internal/apps/media` — memsink + HTTP/WS.
 - `internal/apps/vnc` — RFB-сервер.
 - `oled`, `watchdog`, `localhid`.
 - `edidconf`, `ngxmkconf`, `swapfiles`.
@@ -306,7 +359,7 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 ## Сборка и проверка
 
 ```bash
-make build        # bin/kvmd + symlinks kvmd-htpasswd/kvmd-totp/kvmd-override
+make build        # bin/kvmd + symlinks kvmd-htpasswd/kvmd-totp/kvmd-override/kvmd-media
 make gen          # перегенерировать internal/keyboard/mappings.go
 make test         # go test ./...
 make lint         # gofmt + go vet

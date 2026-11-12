@@ -115,7 +115,7 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
   `internal/network` (TCP-сервер, `GetListenHost`).
 - [ ] `internal/apps/vnc` — RFB-сервер (шифрование, кодировки, рендер, шрифты).
 - [ ] `internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL).
-- [ ] `internal/apps/media` — memsink + HTTP/WS.
+- [x] `internal/apps/media` — memsink + HTTP/WS (`kvmd media`/`kvmd-media`).
 - [x] ~~`internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd)~~ — **вне scope** (нужен только для MSD `otg`).
 - [x] ~~`internal/apps/pst` + `pstrun`~~ — **вне scope** (нужны только для switch и alerts).
 - [x] ~~`otg`, `otgnet`, `otgmsd`, `otgconf`~~ — **вне scope** (OTG-бэкенды не требуются);

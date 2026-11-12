@@ -61,6 +61,14 @@ func (w *WsSession) SendBin(op byte, data []byte) error {
 	return w.conn.WriteMessage(websocket.BinaryMessage, buf)
 }
 
+// SendBinRaw sends a binary frame without the leading op byte. It is used by
+// the media server's "pure" websocket mode.
+func (w *WsSession) SendBinRaw(data []byte) error {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	return w.conn.WriteMessage(websocket.BinaryMessage, data)
+}
+
 func (w *WsSession) writeJSON(v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -139,13 +147,13 @@ func (w *WsSession) readLoop() {
 			}
 			op := data[0]
 			payload := data[1:]
-			if op == 0 { // ping-pong
-				_ = w.SendBin(255, nil)
-				continue
-			}
 			w.server.wsMu.Lock()
 			h := w.server.wsBin[op]
 			w.server.wsMu.Unlock()
+			if op == 0 && h == nil { // default ping-pong
+				_ = w.SendBin(255, nil)
+				continue
+			}
 			if h == nil {
 				w.server.logger.Warn("unknown ws binary op", "op", op)
 				continue
