@@ -1,8 +1,8 @@
 # Статус реализации
 
 Актуально на момент завершения **Фазы 0**, HID-части и auth-слоя **Фазы 1**,
-info-слоя (`InfoManager`, `GET /info`, WS `info`) и ядра streamer'а
-(`Params`, `Runner`, `Streamer`).
+info-слоя (`InfoManager`, `GET /info`, WS `info`) и streamer'а
+(`Params`, `Runner`, `Streamer`, HTTP API и stream-контроллер).
 
 ## Что уже реализовано
 
@@ -20,7 +20,7 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`) и ядра streamer'а
 | `internal/plugins/hid/ch9329` | `Chip`/`ChipConnection` (кадры `57 AB …`, checksum, LED/ошибки), `Keyboard`, `Mouse`, `Plugin` (горутина + очередь команд + backoff) |
 | `internal/plugins/hid/registry` | выбор плагина по `kvmd.hid.type` и динамические опции |
 | `internal/plugins/auth` | `BaseAuthService`, `htpasswd` (SSHA-512/256, `$6$`/`$5$`/`$apr1$`/`$1$`, bcrypt), `forbidden`, реестр плагинов и динамические опции |
-| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/auth/*`, `/info`, `AuthManager`, broadcast `hid`/`info`, poll состояния |
+| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/auth/*`, `/info`, `/streamer*`, `AuthManager`, stream-контроллер, broadcast `hid`/`info`/`streamer`/`clients`, poll состояния |
 | `internal/apps/kvmd/info` | `InfoManager` и субменеджеры `system`, `auth`, `meta`, `extras`, `health`, `uptime`, `node`, `fan`; legacy-агрегация `hw` |
 | `internal/apps/kvmd/streamer` | `Params`, `Runner` и ядро `Streamer`: параметры/лимиты/features, запуск и супервизия `ustreamer`, `/state`, snapshot/preview, `TriggerState`/`PollState` |
 | `internal/tools`, `internal/env`, `internal/logging`, `internal/aioproc`, `internal/aiotools` | базовые утилиты |
@@ -86,6 +86,17 @@ WebSocket:
   пропорций и перекодировкой, `TriggerState`/`PollState` с гранулярностью
   `full`/`params`/`streamer`/`snapshot`.
 
+HTTP/WS-обвязка:
+
+- `GET /streamer`, `GET`/`DELETE /streamer/snapshot`,
+  `POST /streamer/set_params`, `POST /streamer/reset`;
+- snapshot поддерживает `save`, `load`, `allow_offline`, `preview`,
+  `preview_max_width`, `preview_max_height`, `preview_quality`;
+- WS-события `streamer` и `clients` (`{"count": N}`);
+- stream-контроллер запускает `ustreamer` при наличии WS-клиентов с `stream=1`
+  или `kvmd.streamer.forever`, останавливает после ухода клиентов, применяет
+  `set_params` и делает рестарт по `/streamer/reset`.
+
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/fsnotify` — обёртка над `fsnotify` (аналог `inotify.py`).
@@ -95,8 +106,7 @@ WebSocket:
 - Точный nginx-совместимый формат access-log.
 - Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime` (сейчас `htpasswd` и
   `forbidden`).
-- Фаза 1: HTTP/WS-API streamer'а (`/streamer*`), stream-контроллер и остальные
-  HTTP/WS-API KVM.
+- Фаза 1: остальные HTTP/WS-API KVM (`/atx*`, `/msd*`, `/gpio*`, `/switch*` и т.д.).
 - `info/fan` — реальный клиент `kvmd-fan.sock` (сейчас `monitored=false`, `state=null`).
 - HID-бэкенды `serial`/`_mcu`, `otg`, `bt`, `spi` (в рантайме пока не реализованы).
 
@@ -140,16 +150,19 @@ go run ./cmd/kvmd \
 ```
 
 Проверка WS: подключиться к `/tmp/kvmd/kvmd.sock` (путь `/ws`) — на вход приходит
-событие `loop`, затем `hid`, `hid_keymaps` и полное `info`; текстовый `ping` даёт
-`pong`, бинарный `op=0` даёт `op=255`.
+событие `loop`, затем `hid`, `hid_keymaps`, полное `info`, а также `streamer`
+и `clients`; текстовый `ping` даёт `pong`, бинарный `op=0` даёт `op=255`.
 
-Проверка HID и info API:
+Проверка HID, info и streamer API:
 
 ```bash
 curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/hid
 curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/hid/keymaps
 curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/info
 curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/info?legacy=0&fields=node,uptime'
+curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/streamer
+curl --unix-socket /tmp/kvmd/kvmd.sock -X POST 'http://localhost/streamer/set_params?desired_fps=25'
+curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=1' -o snapshot.jpg
 ```
 
 ## Известные отклонения
@@ -180,3 +193,5 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/info?legacy=0&fields=no
   интерполяция может отличаться.
 - `PollState` пока не устанавливает обработчик `SIGUSR2` (в Python он форсирует
   обновление `streamer`); триггеры `TriggerState`/`SetParams` работают.
+- Снапшотер (`kvmd.snapshot`) пока не подключён: периодических снапшотов нет,
+  `/streamer/snapshot` работает по запросу.
