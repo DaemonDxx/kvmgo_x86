@@ -56,17 +56,18 @@ ping (покрыто `internal/htserver/htserver_test.go`).
   [ ] внешние бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`.
 - [x] `internal/apps/kvmd` — каркас демона и HID-подсистема:
   - [x] `AuthManager` (login/logout, токены, expire/extend, USC, TOTP, `force_users`);
-  - [ ] `InfoManager` (system/hw/meta);
+  - [x] `InfoManager` (system/auth/meta/extras/health/uptime/node/fan, legacy `hw`);
   - [ ] `Streamer` — управление `ustreamer` (запуск/рестарт/параметры/состояние);
-  - [x] HTTP/WS-хендлеры `/hid*`, `/ws` и `/auth/*`; [ ] `/info`, `/atx*`, `/streamer*`.
+  - [x] HTTP/WS-хендлеры `/hid*`, `/info`, `/ws` и `/auth/*`; [ ] `/atx*`, `/streamer*`.
 - [x] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
 - [ ] Golden-тесты совместимости против Python-демона.
 
 **Готово, когда:** существующий фронтенд подключается, вводит клавиши/мышь через
 CH9329, видит состояние стрима и HID.
 
-**Статус:** HID-путь (CH9329 + WS-ввод + `/hid*` + broadcast) и auth-слой
-(`/auth/*`, cookie-сессии, expire/extend, TOTP, USC) реализованы и покрыты
+**Статус:** HID-путь (CH9329 + WS-ввод + `/hid*` + broadcast), auth-слой
+(`/auth/*`, cookie-сессии, expire/extend, TOTP, USC) и info-слой
+(`InfoManager`, `/info`, WS `info`, legacy `hw`) реализованы и покрыты
 unit/integration-тестами; остальные подсистемы Фазы 1 ещё в работе.
 
 ---
@@ -77,7 +78,7 @@ unit/integration-тестами; остальные подсистемы Фаз�
 - [ ] `internal/plugins/ugpio` — все 20+ драйверов.
 - [ ] `internal/apps/kvmd`:
   - [ ] `logreader`, `switch` (chain/device/proto/state/storage), `alerts`, `snapshoter`;
-  - [ ] `info/fan`, `info/health`, `info/uptime`, `info/extras`;
+  - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`);
   - [ ] `api/export` (Prometheus metrics);
   - [ ] `api/redfish` (root/atx/msd).
 - [ ] Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime` (`forbidden` уже есть).

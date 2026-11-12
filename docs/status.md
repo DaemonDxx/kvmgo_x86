@@ -1,6 +1,7 @@
 # Статус реализации
 
-Актуально на момент завершения **Фазы 0**, HID-части и auth-слоя **Фазы 1**.
+Актуально на момент завершения **Фазы 0**, HID-части и auth-слоя **Фазы 1**,
+а также info-слоя (`InfoManager`, `GET /info`, WS `info`).
 
 ## Что уже реализовано
 
@@ -17,7 +18,8 @@
 | `internal/plugins/hid/ch9329` | `Chip`/`ChipConnection` (кадры `57 AB …`, checksum, LED/ошибки), `Keyboard`, `Mouse`, `Plugin` (горутина + очередь команд + backoff) |
 | `internal/plugins/hid/registry` | выбор плагина по `kvmd.hid.type` и динамические опции |
 | `internal/plugins/auth` | `BaseAuthService`, `htpasswd` (SSHA-512/256, `$6$`/`$5$`/`$apr1$`/`$1$`, bcrypt), `forbidden`, реестр плагинов и динамические опции |
-| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/auth/*`, `AuthManager`, broadcast `hid`, poll состояния |
+| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/auth/*`, `/info`, `AuthManager`, broadcast `hid`/`info`, poll состояния |
+| `internal/apps/kvmd/info` | `InfoManager` и субменеджеры `system`, `auth`, `meta`, `extras`, `health`, `uptime`, `node`, `fan`; legacy-агрегация `hw` |
 | `internal/tools`, `internal/env`, `internal/logging`, `internal/aioproc`, `internal/aiotools` | базовые утилиты |
 | `internal/version` | версия `4.234` |
 | `docs/` | проектная документация |
@@ -52,6 +54,20 @@ WebSocket:
 - internal/external бэкенды: `htpasswd` и `forbidden`, `force_users`, USC `uid → user`;
 - `patch_dynamic` подмешивает опции `kvmd.auth.internal` и `kvmd.auth.external`.
 
+### Info
+
+Реализованы `InfoManager` и `GET /info`:
+
+- субменеджеры `system` (kvmd/streamer/kernel/platform), `auth`, `meta`, `extras`,
+  `health`, `uptime`, `node`, `fan`;
+- `GET /info` с query `fields` (CSV) и `legacy` (по умолчанию `true`);
+  legacy-режим пересобирает `hw` из `health` и `platform`, как Python-версия;
+- валидатор `validators.InfoFields` ограничивает поля набором
+  `system|auth|meta|extras|health|uptime|node|fan|hw`;
+- при подключении WS клиент получает полное состояние `info`; поллеры
+  субменеджеров рассылают частичные обновления `{"event_type":"info", ...}`
+  по полю, состояние перечитывается по триггеру/таймеру.
+
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/htclient` — HTTP/WS-клиент для межпроцессного общения.
@@ -62,7 +78,8 @@ WebSocket:
 - Точный nginx-совместимый формат access-log.
 - Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime` (сейчас `htpasswd` и
   `forbidden`).
-- Фаза 1: streamer, info, остальные HTTP/WS-API KVM.
+- Фаза 1: streamer, остальные HTTP/WS-API KVM.
+- `info/fan` — реальный клиент `kvmd-fan.sock` (сейчас `monitored=false`, `state=null`).
 - HID-бэкенды `serial`/`_mcu`, `otg`, `bt`, `spi` (в рантайме пока не реализованы).
 
 ## Сборка и проверка
@@ -105,14 +122,16 @@ go run ./cmd/kvmd \
 ```
 
 Проверка WS: подключиться к `/tmp/kvmd/kvmd.sock` (путь `/ws`) — на вход приходит
-событие `loop`, затем `hid` и `hid_keymaps`; текстовый `ping` даёт `pong`,
-бинарный `op=0` даёт `op=255`.
+событие `loop`, затем `hid`, `hid_keymaps` и полное `info`; текстовый `ping` даёт
+`pong`, бинарный `op=0` даёт `op=255`.
 
-Проверка HID API:
+Проверка HID и info API:
 
 ```bash
 curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/hid
 curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/hid/keymaps
+curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/info
+curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/info?legacy=0&fields=node,uptime'
 ```
 
 ## Известные отклонения
@@ -128,5 +147,13 @@ curl --unix-socket /tmp/kvmd/kvmd.sock http://localhost/hid/keymaps
   поддерживается только `ch9329`.
 - `POST /hid/print` использует минимальную встроенную US-раскладку, а не полный
   X11-keymap из `keymap.csv`/файла раскладки.
+- `info/fan` пока не подключается к `kvmd-fan.sock`: всегда `monitored=false`,
+  `state=null` (реальный клиент — после `htclient`).
+- `info/extras` не читает systemd-статус: при наличии `daemon` выставляет
+  `enabled=false`, `started=false`; `port` резолвится из конфига.
+- `info/health` считает `cpu.percent` по `/proc/stat` и память по `/proc/meminfo`
+  вместо psutil (значения могут незначительно отличаться от Python-версии).
+- `info/system.streamer` запускает `--version`/`--features` через `os/exec` с
+  таймаутом; при отсутствии бинарника `version` пустой, `features` пустые.
 - Роутер — `gin` (по решению заказчика): ~57 модулей в графе зависимостей, сборка
   требует Go 1.26+.
