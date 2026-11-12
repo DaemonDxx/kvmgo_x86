@@ -22,12 +22,16 @@ func TestServerWS(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	srv := New(nil, logger)
+	closed := make(chan *WsSession, 1)
 	srv.AddWS(WsOptions{
 		Path: "/ws",
 		OnOpen: func(ws *WsSession) error {
 			return ws.SendEvent("loop", map[string]any{
 				"version": map[string]any{"major": 4, "minor": 234},
 			})
+		},
+		OnClose: func(ws *WsSession) {
+			closed <- ws
 		},
 	})
 	srv.AddWSText("ping", func(ws *WsSession, _ map[string]any) error {
@@ -106,6 +110,15 @@ func TestServerWS(t *testing.T) {
 	}
 	if mt != websocket.BinaryMessage || len(data) != 1 || data[0] != 255 {
 		t.Fatalf("unexpected bin pong: type=%d data=%v", mt, data)
+	}
+
+	if err := conn.Close(); err != nil {
+		t.Fatalf("close ws: %v", err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnClose hook was not called")
 	}
 
 	cancel()

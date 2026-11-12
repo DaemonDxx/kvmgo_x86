@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"reflect"
@@ -21,21 +22,28 @@ import (
 type HTTPError struct {
 	Msg    string
 	Status int
+	Name   string
 }
 
-func (e *HTTPError) Error() string     { return e.Msg }
-func (e *HTTPError) ErrorName() string { return "HTTPError" }
+func (e *HTTPError) Error() string { return e.Msg }
+
+func (e *HTTPError) ErrorName() string {
+	if e.Name != "" {
+		return e.Name
+	}
+	return "HTTPError"
+}
 
 // NewHTTPError builds an HTTPError.
 func NewHTTPError(msg string, status int) *HTTPError { return &HTTPError{Msg: msg, Status: status} }
 
 var (
 	// ErrUnauthorized is returned when authentication is required and missing.
-	ErrUnauthorized = &HTTPError{Msg: "Unauthorized", Status: 401}
+	ErrUnauthorized = &HTTPError{Msg: "Unauthorized", Status: 401, Name: "UnauthorizedError"}
 	// ErrForbidden is returned when credentials are invalid.
-	ErrForbidden = &HTTPError{Msg: "Forbidden", Status: 403}
+	ErrForbidden = &HTTPError{Msg: "Forbidden", Status: 403, Name: "ForbiddenError"}
 	// ErrUnavailable is returned when a service is unavailable.
-	ErrUnavailable = &HTTPError{Msg: "Service Unavailable", Status: 503}
+	ErrUnavailable = &HTTPError{Msg: "Service Unavailable", Status: 503, Name: "UnavailableError"}
 )
 
 // NamedError lets errors report their Python-compatible class name.
@@ -69,11 +77,18 @@ type WsBinHandler func(*WsSession, []byte) error
 // WsOpenHandler runs after a websocket session is accepted.
 type WsOpenHandler func(*WsSession) error
 
-// WsOptions configures a websocket endpoint.
+// WsCloseHandler runs after a websocket session is removed.
+type WsCloseHandler func(*WsSession)
+
+// WsOptions configures a websocket endpoint. AuthRequired and AllowUSC
+// default to true when nil, matching the Python exposed_http defaults.
 type WsOptions struct {
-	Path    string
-	Session func(*gin.Context) map[string]any
-	OnOpen  WsOpenHandler
+	Path         string
+	Session      func(*gin.Context) map[string]any
+	OnOpen       WsOpenHandler
+	OnClose      WsCloseHandler
+	AuthRequired *bool
+	AllowUSC     *bool
 }
 
 // RunConfig configures the server listener.
@@ -168,18 +183,41 @@ func (s *Server) AddWSBin(op byte, h WsBinHandler) {
 
 // AddWS registers a websocket endpoint.
 func (s *Server) AddWS(opts WsOptions) {
+	authRequired := true
+	if opts.AuthRequired != nil {
+		authRequired = *opts.AuthRequired
+	}
+	allowUSC := true
+	if opts.AllowUSC != nil {
+		allowUSC = *opts.AllowUSC
+	}
+
 	s.engine.GET(opts.Path, func(c *gin.Context) {
+		if err := s.checkAuth(c, authRequired, allowUSC); err != nil {
+			WriteError(c, err)
+			return
+		}
 		conn, err := s.upgrader.Upgrade(c.Writer, c.Request, nil)
 		if err != nil {
 			s.logger.Warn("websocket upgrade failed", "err", err)
 			return
 		}
-		ws := &WsSession{conn: conn, server: s, kwargs: map[string]any{}}
+		ws := &WsSession{
+			conn:   conn,
+			server: s,
+			token:  RequestAuthToken(c.Request),
+			kwargs: map[string]any{},
+		}
 		if opts.Session != nil {
 			ws.kwargs = opts.Session(c)
 		}
 		s.addWs(ws)
-		defer s.removeWs(ws)
+		defer func() {
+			s.removeWs(ws)
+			if opts.OnClose != nil {
+				opts.OnClose(ws)
+			}
+		}()
 
 		if s.heartbeat > 0 {
 			ws.startHeartbeat(s.heartbeat)
@@ -261,7 +299,12 @@ func (s *Server) Run(ctx context.Context, cfg RunConfig) error {
 	}
 	defer ln.Close()
 
-	srv := &http.Server{Handler: s.engine}
+	srv := &http.Server{
+		Handler: s.engine,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			return withConn(ctx, conn)
+		},
+	}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -277,6 +320,24 @@ func (s *Server) Run(ctx context.Context, cfg RunConfig) error {
 }
 
 // --- responses ---
+
+// AuthCookieName is the session cookie used by the auth API.
+const AuthCookieName = "auth_token"
+
+// SetHTTPOnlyCookie sets a session cookie with HttpOnly and SameSite=Strict,
+// matching Python's make_json_response(set_cookies=...).
+func SetHTTPOnlyCookie(c *gin.Context, name, value string) {
+	c.SetSameSite(http.SameSiteStrictMode)
+	c.SetCookie(name, value, 0, "/", "", false, true)
+}
+
+// WriteJSONSetCookies writes the success envelope and sets session cookies.
+func WriteJSONSetCookies(c *gin.Context, result any, cookies map[string]string) {
+	for name, value := range cookies {
+		SetHTTPOnlyCookie(c, name, value)
+	}
+	WriteJSON(c, result)
+}
 
 // WriteJSON writes the {"ok":true,"result":...} envelope.
 func WriteJSON(c *gin.Context, result any) {
