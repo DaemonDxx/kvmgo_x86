@@ -1,0 +1,17 @@
+.git
+.gitignore
+.github
+.idea
+.vscode
+bin
+artifacts
+docs
+scripts
+**/*.test
+**/*.out
+**/__pycache__
+**/*.pyc
+.DS_Store
+deploy/.env
+deploy/.env.*
+!deploy/.env.example

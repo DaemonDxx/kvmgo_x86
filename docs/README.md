@@ -31,6 +31,7 @@ Python-интерпретатора и нативных Python-модулей, �
 | [status.md](status.md) | Текущий статус реализации и инструкции по сборке/запуску |
 | [api-contract.md](api-contract.md) | Контракт HTTP/WebSocket API для совместимости с фронтендом |
 | [config-system.md](config-system.md) | Конфиг-система: `yamlconf` → Go, слияние и валидация |
+| [docker.md](docker.md) | Контейнерное развёртывание: Compose, образы, nginx, приёмка |
 | [hid-protocol.md](hid-protocol.md) | Протокол CH9329 и линковка через PL2303HX |
 | [libraries.md](libraries.md) | Утверждённые Go-зависимости и их назначение |
 

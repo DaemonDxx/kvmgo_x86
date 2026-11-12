@@ -1,0 +1,4 @@
+# PiKVM-Go metadata. Feel free to edit this file inside the pikvm-config
+# volume; it is only created when missing.
+server:
+    host: "@auto"

@@ -1,0 +1,93 @@
+# PiKVM-Go standalone configuration for a generic x86_64 host with a USB
+# HDMI capture device and a CH9329 HID adapter.
+#
+# This file is the image-provided "main" configuration. Do not edit it in a
+# running container: use /etc/kvmd/override.yaml (or files in
+# /etc/kvmd/override.d/) instead.
+
+kvmd:
+    info:
+        hw:
+            ignore_past: true
+        extras: /usr/share/kvmd/extras
+
+    hid:
+        type: ch9329
+        device: /dev/kvmd-hid
+        speed: 9600
+
+    atx:
+        type: disabled
+
+    msd:
+        type: disabled
+
+    streamer:
+        forever: true
+        # MJPEG passthrough: ustreamer copies the capture card's JPEG frames
+        # without re-encoding, so quality control is disabled (0).
+        quality: 0
+        resolution:
+            default: 1920x1080
+            available:
+                - 1920x1080
+                - 1600x1200
+                - 1360x768
+                - 1280x1024
+                - 1280x960
+                - 1280x720
+                - 1024x768
+                - 800x600
+                - 720x576
+                - 720x480
+                - 640x480
+        desired_fps:
+            default: 30
+            min: 1
+            max: 60
+        cmd:
+            - /usr/bin/ustreamer
+            - --device=/dev/kvmd-video
+            - --persistent
+            - --format=mjpeg
+            - --resolution={resolution}
+            - --desired-fps={desired_fps}
+            - --drop-same-frames=30
+            - --unix={unix}
+            - --unix-rm
+            - --unix-mode=0660
+            - --exit-on-parent-death
+            - --process-name-prefix={process_name_prefix}
+            - --notify-parent
+            - --no-log-colors
+            - --jpeg-sink=kvmd::ustreamer::jpeg
+            - --jpeg-sink-mode=0660
+
+media:
+    memsink:
+        jpeg:
+            sink: "kvmd::ustreamer::jpeg"
+
+vnc:
+    desired_fps: 30
+    keymap: /usr/share/kvmd/keymaps/en-us
+    server:
+        host: 0.0.0.0
+        port: 5900
+        tls:
+            x509:
+                cert: ""
+                key: ""
+    memsink:
+        jpeg:
+            sink: "kvmd::ustreamer::jpeg"
+            drop_same_frames: 1
+    auth:
+        vncauth:
+            enabled: true
+            file: /etc/kvmd/vncpasswd
+        vencrypt:
+            # VNC_PASSWORD is the default credential. The VNC page and the
+            # acceptance tests use VNCAuth; enable VeNCrypt in override.yaml
+            # if you prefer kvmd user/password or TLS.
+            enabled: false

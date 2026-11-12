@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /command/s6-setuidgid kvmd-vnc /usr/bin/kvmd-vnc --run

@@ -1,0 +1,3 @@
+PIKVM_MODEL=PiKVM Go (Docker)
+PIKVM_VIDEO=HDMI USB capture
+PIKVM_BOARD=generic

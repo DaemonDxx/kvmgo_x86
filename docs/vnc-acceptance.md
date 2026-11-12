@@ -31,6 +31,16 @@ VNC_PHASES=base,auth,input,fallback,http,h264 make vnc-live
 VNC_PHASES=h264 KEEP_RUN_DIR=1 make vnc-live
 ```
 
+Для проверки уже запущенного контейнера (без локального стека):
+
+```bash
+make vnc-live-container VNC_ADDR=host:5900 VNC_PASS='<VNC_PASSWORD>'
+```
+
+Цель запускает `go test -tags live` против `VNC_ADDR` в режиме `vncauth`.
+Она не поднимает `ustreamer`/`kvmd` и не требует v4l2loopback — видео должно
+идти с реального capture-устройства контейнера.
+
 Основные переменные:
 
 | Переменная | По умолчанию | Назначение |

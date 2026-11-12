@@ -1,0 +1,10 @@
+# The VNC daemon always runs in the all-in-one backend container, so this
+# variant of the stock manifest is exposed as an enabled extra.
+name: VNC
+description: Show VNC information
+icon: share/svg/vnc.svg
+path: vnc
+port: vnc/server/port
+place: 20
+enabled: true
+started: true

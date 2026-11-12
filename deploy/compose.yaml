@@ -1,0 +1,50 @@
+name: pikvmgo
+
+services:
+  pikvm:
+    image: ${PIKVM_BACKEND_IMAGE:-pikvmgo-backend:local}
+    build:
+      context: ..
+      dockerfile: deploy/docker/backend.Dockerfile
+      args:
+        USTREAMER_VERSION: ${USTREAMER_VERSION:-v6.67}
+        S6_OVERLAY_VERSION: ${S6_OVERLAY_VERSION:-3.2.3.2}
+    environment:
+      KVMD_PASSWORD: ${KVMD_PASSWORD:?KVMD_PASSWORD must be set in deploy/.env}
+      VNC_PASSWORD: ${VNC_PASSWORD:?VNC_PASSWORD must be set in deploy/.env}
+      KVMD_USER: ${KVMD_USER:-admin}
+    hostname: ${PIKVM_HOSTNAME:-pikvm}
+    devices:
+      - "${VIDEO_DEVICE:-/dev/video0}:/dev/kvmd-video"
+      - "${HID_DEVICE:-/dev/ttyUSB0}:/dev/kvmd-hid"
+    group_add:
+      - video
+      - dialout
+    shm_size: "${SHM_SIZE:-512m}"
+    volumes:
+      - pikvm-config:/etc/kvmd
+      - pikvm-run:/run/kvmd
+    ports:
+      - "${VNC_PORT:-5900}:5900"
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  web:
+    image: ${PIKVM_WEB_IMAGE:-pikvmgo-web:local}
+    build:
+      context: ..
+      dockerfile: deploy/docker/web.Dockerfile
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - pikvm-run:/run/kvmd:ro
+      - pikvm-config:/etc/kvmd:ro
+    depends_on:
+      pikvm:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 10s
+
+volumes:
+  pikvm-config:
+  pikvm-run:

@@ -2,12 +2,21 @@ BINARY ?= kvmd
 OUT    ?= bin
 ARGS   ?=
 VNC_PHASES ?= base,auth,input,fallback,http,h264
+VNC_ADDR   ?= 127.0.0.1:5900
+VNC_PASS   ?= secret
+VNC_USER   ?= admin
+KVMD_PASS  ?= secret
+
+COMPOSE           ?= docker compose -f deploy/compose.yaml
+DOCKER_PLATFORMS  ?= linux/amd64,linux/arm64
+BUILDX_BUILDER    ?= pikvmgo-builder
 
 GOLDEN_DIR           ?= internal/apps/kvmd/testdata/golden
 GOLDEN_CAPTURE_IMAGE ?= pikvmgo-golden-capture
 GOLDEN_KVMD_DIR      ?= ../kvmd
 
-.PHONY: all build gen test lint fmt vet run clean docs golden golden-image golden-capture vnc-live vnc-live-fake
+.PHONY: all build gen test lint fmt vet run clean docs golden golden-image golden-capture vnc-live vnc-live-fake \
+	vnc-live-container docker-config docker-build docker-buildx docker-up docker-down docker-logs docker-ps docker-restart
 
 COMPANION_BINS ?= kvmd-htpasswd kvmd-totp kvmd-override kvmd-media kvmd-vnc
 
@@ -31,6 +40,17 @@ vnc-live: ## live VNC acceptance against a real ustreamer/CH9329 stack
 vnc-live-fake: ## VNC fake/E2E checks suitable for CI
 	go test ./internal/apps/vnc/...
 
+vnc-live-container: ## live VNC checks against an already running container
+	PIKVMGO_VNC_LIVE=1 \
+	PIKVMGO_LIVE_VNC_ADDR="$(VNC_ADDR)" \
+	PIKVMGO_LIVE_AUTH=vncauth \
+	PIKVMGO_LIVE_USER="$(VNC_USER)" \
+	PIKVMGO_LIVE_PASS="$(KVMD_PASS)" \
+	PIKVMGO_LIVE_VNCAUTH_PASS="$(VNC_PASS)" \
+	go test -tags live -count=1 \
+		-run 'TestLive(VideoTight|VideoJPEG|Auth|UI|NoResize|RejectWithoutJPEG|SetEncodingsTimeout|Lifecycle)$$' \
+		./internal/apps/vnc
+
 golden: ## compare the Go daemon against the Python-captured golden files
 	go test -tags golden -run TestGolden -count=1 ./internal/apps/kvmd
 
@@ -44,6 +64,39 @@ golden-capture: golden-image ## re-capture the canonical files from Python kvmd
 		-v "$(abspath $(GOLDEN_DIR)):/golden" \
 		-v "$(abspath $(GOLDEN_DIR))/capture/env.py:/src/kvmd/env.py:ro" \
 		$(GOLDEN_CAPTURE_IMAGE)
+
+docker-config: ## validate the Compose file without requiring deploy/.env
+	KVMD_PASSWORD=config-check VNC_PASSWORD=config-check $(COMPOSE) config --quiet
+
+docker-build: ## build both service images
+	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) build
+
+docker-buildx: ## build backend and web for linux/amd64 + linux/arm64 (cache only)
+	@docker buildx inspect "$(BUILDX_BUILDER)" >/dev/null 2>&1 || \
+		docker buildx create --name "$(BUILDX_BUILDER)" --driver docker-container >/dev/null
+	docker buildx build --builder "$(BUILDX_BUILDER)" --platform $(DOCKER_PLATFORMS) --output=type=cacheonly \
+		-f deploy/docker/backend.Dockerfile -t pikvmgo-backend:multiarch .
+	docker buildx build --builder "$(BUILDX_BUILDER)" --platform $(DOCKER_PLATFORMS) --output=type=cacheonly \
+		-f deploy/docker/web.Dockerfile -t pikvmgo-web:multiarch .
+
+docker-up: ## start the stack (requires deploy/.env)
+	@test -f deploy/.env || { \
+		echo "deploy/.env is missing; copy deploy/.env.example and set the passwords" >&2; \
+		exit 1; \
+	}
+	$(COMPOSE) up -d --build
+
+docker-down: ## stop the stack (named volumes are preserved)
+	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) down
+
+docker-logs: ## follow logs from both services
+	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) logs -f --tail=200
+
+docker-ps: ## show service and health status
+	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) ps
+
+docker-restart: ## restart the backend service
+	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) restart pikvm
 
 fmt:
 	gofmt -w .

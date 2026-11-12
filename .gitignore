@@ -4,6 +4,9 @@
 coverage.txt
 .DS_Store
 
+# Compose secrets
+deploy/.env
+
 # Golden-test diagnostics (go test -golden.update)
 /internal/apps/kvmd/testdata/golden/_actual/
 

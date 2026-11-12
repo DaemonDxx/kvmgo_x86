@@ -1,0 +1,30 @@
+# PiKVM-Go user overrides.
+#
+# Settings in this file are merged after the image-provided main.yaml and after
+# every file in override.d/. Use it to change streamer parameters, keymaps,
+# VNC options, etc. See https://docs.pikvm.org/config for the format.
+#
+# Example: switch ustreamer to CPU encoding of raw UYVY input:
+#
+# kvmd:
+#     streamer:
+#         quality: 80
+#         cmd:
+#             - /usr/bin/ustreamer
+#             - --device=/dev/kvmd-video
+#             - --persistent
+#             - --format=uyvy
+#             - --encoder=cpu
+#             - --workers=2
+#             - --quality={quality}
+#             - --resolution={resolution}
+#             - --desired-fps={desired_fps}
+#             - --unix={unix}
+#             - --unix-rm
+#             - --unix-mode=0660
+#             - --exit-on-parent-death
+#             - --process-name-prefix={process_name_prefix}
+#             - --notify-parent
+#             - --no-log-colors
+#             - --jpeg-sink=kvmd::ustreamer::jpeg
+#             - --jpeg-sink-mode=0660

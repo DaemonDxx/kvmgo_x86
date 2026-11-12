@@ -47,6 +47,8 @@ None/VNCAuth, VeNCrypt/TLS, реальный видео- и HID-прокси ч�
 | `internal/tools`, `internal/env`, `internal/logging`, `internal/aioproc`, `internal/aiotools` | базовые утилиты |
 | `internal/fsnotify` | обёртка над `fsnotify` (аналог `inotify.py`): watch, series, restart-события; рантайм-потребителей пока нет |
 | `internal/version` | версия `4.234` |
+| `deploy/` | Compose-стек `pikvm` + `web`, multi-stage Dockerfile'ы (Go, ustreamer v6.67, s6-overlay), entrypoint с обязательными `KVMD_PASSWORD`/`VNC_PASSWORD`, USC, CH9329 и маппингом устройств |
+| `third_party/pikvm-v4.234/` | вендоренный frontend/конфиги/extras/keymaps из тега `pikvm/kvmd` v4.234 |
 | `docs/` | проектная документация |
 
 ### HID API
@@ -460,9 +462,21 @@ make gen          # перегенерировать internal/keyboard/mappings.
 make test         # go test ./...
 make lint         # gofmt + go vet
 make vnc-live     # живая приёмка VNC (ustreamer + TigerVNC, см. docs/vnc-acceptance.md)
+make vnc-live-container VNC_ADDR=host:5900 VNC_PASS=...  # live-тесты против запущенного контейнера
 make golden       # golden-тесты Python ↔ Go (не входит в go test ./...)
 make golden-capture  # пересъёмка эталонов из Python (Docker + ../kvmd)
+make docker-config   # проверка deploy/compose.yaml
+make docker-up       # сборка и запуск pikvm + web (нужен deploy/.env)
+make docker-logs     # логи обоих сервисов
 ```
+
+### Контейнерное развёртывание
+
+Стек в `deploy/`: all-in-one backend (`kvmd`, `kvmd-vnc`, `kvmd-media`,
+`ustreamer` v6.67 + s6-overlay) и отдельный nginx с frontend v4.234. Сервисы
+общаются через общий том `/run/kvmd`, наружу открыты HTTP/80 и VNC/5900.
+`KVMD_PASSWORD` и `VNC_PASSWORD` обязательны; Janus/WebRTC и noVNC не входят.
+Полная инструкция — [docker.md](docker.md).
 
 ## Запуск с эталонным конфигом (для разработки)
 
