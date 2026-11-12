@@ -13,7 +13,8 @@ import (
 	"github.com/pikvm/pikvmgo/internal/apps/kvmd"
 	"github.com/pikvm/pikvmgo/internal/config"
 	"github.com/pikvm/pikvmgo/internal/logging"
-	"github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
+	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
+	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
 )
 
 func main() {
@@ -58,7 +59,7 @@ func run(args []string) int {
 	}
 
 	scheme := config.MakeScheme()
-	if _, err := config.PatchDynamic(main, override, scheme, registry.Options); err != nil {
+	if _, err := config.PatchDynamic(main, override, scheme, pluginOptions); err != nil {
 		fmt.Fprintln(os.Stderr, "kvmd:", err)
 		return 1
 	}
@@ -86,6 +87,17 @@ func run(args []string) int {
 	}
 
 	return serve(cfg, logger)
+}
+
+func pluginOptions(section, name string) (config.Scheme, error) {
+	switch section {
+	case "auth":
+		return authregistry.Options(section, name)
+	case "hid":
+		return hidregistry.Options(section, name)
+	default:
+		return nil, fmt.Errorf("Unknown plugin '%s/%s'", section, name)
+	}
 }
 
 func serve(cfg *config.Section, logger *slog.Logger) int {

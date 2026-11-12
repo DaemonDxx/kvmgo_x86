@@ -9,7 +9,8 @@ import "fmt"
 type PluginOptionsProvider func(section, name string) (Scheme, error)
 
 // PatchDynamic mixes plugin options into a fixed config scheme according to
-// kvmd.hid.type. This is the minimal HID-only part of Python's patch_dynamic.
+// kvmd.hid.type and kvmd.auth.{internal,external}.type. This is the
+// corresponding part of Python's patch_dynamic.
 //
 // It returns true when the scheme was modified and therefore must be resolved
 // with Make once more, matching the two-pass behaviour of the Python code.
@@ -24,10 +25,6 @@ func PatchDynamic(
 	if !ok {
 		return false, fmt.Errorf("incorrect scheme definition for key %q", "kvmd")
 	}
-	hidScheme, ok := kvmdScheme["hid"].(Scheme)
-	if !ok {
-		return false, fmt.Errorf("incorrect scheme definition for key %q", "kvmd.hid")
-	}
 
 	raw, _ := deepCopy(main).(map[string]any)
 	if raw == nil {
@@ -36,21 +33,71 @@ func PatchDynamic(
 	Merge(raw, override)
 
 	kvmdRaw, _ := raw["kvmd"].(map[string]any)
-	hidRaw, _ := kvmdRaw["hid"].(map[string]any)
-	pluginType, _ := hidRaw["type"].(string)
-	if pluginType == "" {
-		return false, nil
+	changed := false
+
+	// HID: kvmd.hid.type selects the plugin option set.
+	hidScheme, ok := kvmdScheme["hid"].(Scheme)
+	if !ok {
+		return false, fmt.Errorf("incorrect scheme definition for key %q", "kvmd.hid")
 	}
-	if provider == nil {
-		return false, fmt.Errorf("no plugin options provider for %q", pluginType)
+	hidRaw, _ := kvmdRaw["hid"].(map[string]any)
+	hidType, _ := hidRaw["type"].(string)
+	if hidType != "" {
+		if provider == nil {
+			return false, fmt.Errorf("no plugin options provider for %q", hidType)
+		}
+		options, err := provider("hid", hidType)
+		if err != nil {
+			return false, err
+		}
+		for key, value := range options {
+			hidScheme[key] = value
+		}
+		changed = true
 	}
 
-	options, err := provider("hid", pluginType)
+	// Auth: internal always exists, external is optional and empty by default.
+	authScheme, ok := kvmdScheme["auth"].(Scheme)
+	if !ok {
+		return false, fmt.Errorf("incorrect scheme definition for key %q", "kvmd.auth")
+	}
+	authRaw, _ := kvmdRaw["auth"].(map[string]any)
+	internalScheme, ok := authScheme["internal"].(Scheme)
+	if !ok {
+		return false, fmt.Errorf("incorrect scheme definition for key %q", "kvmd.auth.internal")
+	}
+	internalRaw, _ := authRaw["internal"].(map[string]any)
+	internalType, _ := internalRaw["type"].(string)
+	if internalType == "" {
+		internalType = "htpasswd"
+	}
+	if provider == nil {
+		return false, fmt.Errorf("no plugin options provider for %q", internalType)
+	}
+	internalOptions, err := provider("auth", internalType)
 	if err != nil {
 		return false, err
 	}
-	for key, value := range options {
-		hidScheme[key] = value
+	for key, value := range internalOptions {
+		internalScheme[key] = value
 	}
-	return true, nil
+	changed = true
+
+	externalType := ""
+	if externalScheme, ok := authScheme["external"].(Scheme); ok {
+		externalRaw, _ := authRaw["external"].(map[string]any)
+		externalType, _ = externalRaw["type"].(string)
+		if externalType != "" {
+			externalOptions, err := provider("auth", externalType)
+			if err != nil {
+				return false, err
+			}
+			for key, value := range externalOptions {
+				externalScheme[key] = value
+			}
+			changed = true
+		}
+	}
+
+	return changed, nil
 }

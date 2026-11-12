@@ -5,8 +5,98 @@ import (
 	"testing"
 
 	"github.com/pikvm/pikvmgo/internal/config"
-	"github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
+	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
+	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
 )
+
+func testProvider(section, name string) (config.Scheme, error) {
+	switch section {
+	case "auth":
+		return authregistry.Options(section, name)
+	case "hid":
+		return hidregistry.Options(section, name)
+	default:
+		return nil, &unknownPluginError{section: section, name: name}
+	}
+}
+
+type unknownPluginError struct {
+	section string
+	name    string
+}
+
+func (e *unknownPluginError) Error() string {
+	return "Unknown plugin '" + e.section + "/" + e.name + "'"
+}
+
+func TestPatchDynamicAuthOptions(t *testing.T) {
+	main := map[string]any{
+		"kvmd": map[string]any{
+			"hid": map[string]any{"type": "ch9329"},
+			"atx": map[string]any{"type": "disabled"},
+			"msd": map[string]any{"type": "disabled"},
+			"auth": map[string]any{
+				"internal": map[string]any{"type": "htpasswd"},
+				"external": map[string]any{"type": "forbidden"},
+			},
+		},
+	}
+	scheme := config.MakeScheme()
+	changed, err := config.PatchDynamic(main, nil, scheme, testProvider)
+	if err != nil {
+		t.Fatalf("PatchDynamic() error: %v", err)
+	}
+	if !changed {
+		t.Fatal("PatchDynamic() must report a scheme change")
+	}
+	cfg, err := config.Make(main, nil, scheme)
+	if err != nil {
+		t.Fatalf("Make() error: %v", err)
+	}
+	auth := cfg.Section("kvmd").Section("auth")
+	if got := auth.Section("internal").String("file"); got != "/etc/kvmd/htpasswd" {
+		t.Fatalf("internal.file = %q", got)
+	}
+	if auth.Section("external").Has("file") {
+		t.Fatal("forbidden external backend must not add htpasswd options")
+	}
+}
+
+func TestPatchDynamicAuthUsesOverrideType(t *testing.T) {
+	main := map[string]any{
+		"kvmd": map[string]any{
+			"hid": map[string]any{"type": "ch9329"},
+			"atx": map[string]any{"type": "disabled"},
+			"msd": map[string]any{"type": "disabled"},
+			"auth": map[string]any{
+				"internal": map[string]any{"type": "htpasswd"},
+			},
+		},
+	}
+	override := map[string]any{
+		"kvmd": map[string]any{
+			"auth": map[string]any{
+				"internal": map[string]any{"file": "/tmp/custom-htpasswd"},
+				"external": map[string]any{"type": "forbidden"},
+			},
+		},
+	}
+	scheme := config.MakeScheme()
+	if _, err := config.PatchDynamic(main, override, scheme, testProvider); err != nil {
+		t.Fatalf("PatchDynamic() error: %v", err)
+	}
+	cfg, err := config.Make(main, override, scheme)
+	if err != nil {
+		t.Fatalf("Make() error: %v", err)
+	}
+	auth := cfg.Section("kvmd").Section("auth")
+	if got := auth.Section("internal").String("file"); got != "/tmp/custom-htpasswd" {
+		t.Fatalf("internal.file = %q", got)
+	}
+	if got := auth.Section("external").String("type"); got != "forbidden" {
+		t.Fatalf("external.type = %q", got)
+	}
+}
 
 func TestPatchDynamicHIDOptions(t *testing.T) {
 	main := map[string]any{
@@ -18,7 +108,7 @@ func TestPatchDynamicHIDOptions(t *testing.T) {
 	}
 	scheme := config.MakeScheme()
 
-	changed, err := config.PatchDynamic(main, nil, scheme, registry.Options)
+	changed, err := config.PatchDynamic(main, nil, scheme, testProvider)
 	if err != nil {
 		t.Fatalf("PatchDynamic() error: %v", err)
 	}
@@ -59,7 +149,7 @@ func TestPatchDynamicUsesOverrideType(t *testing.T) {
 		},
 	}
 	scheme := config.MakeScheme()
-	if _, err := config.PatchDynamic(main, override, scheme, registry.Options); err != nil {
+	if _, err := config.PatchDynamic(main, override, scheme, testProvider); err != nil {
 		t.Fatalf("PatchDynamic() error: %v", err)
 	}
 	cfg, err := config.Make(main, override, scheme)
@@ -81,7 +171,7 @@ func TestPatchDynamicUnknownPlugin(t *testing.T) {
 			"hid": map[string]any{"type": "does-not-exist"},
 		},
 	}
-	_, err := config.PatchDynamic(main, nil, config.MakeScheme(), registry.Options)
+	_, err := config.PatchDynamic(main, nil, config.MakeScheme(), testProvider)
 	if err == nil || !strings.Contains(err.Error(), "Unknown plugin 'hid/does-not-exist'") {
 		t.Fatalf("PatchDynamic() error = %v", err)
 	}
