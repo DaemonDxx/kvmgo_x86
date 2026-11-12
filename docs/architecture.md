@@ -1,0 +1,153 @@
+# Целевая архитектура (Go)
+
+## 1. Принципы
+
+1. **Полная совместимость API** с существующим фронтендом (HTTP + WebSocket, форматы
+   ответов, коды ошибок, бинарный протокол ввода).
+2. **Один модуль, несколько бинарников/подкоманд.** Общая библиотека `internal/`,
+   точка входа `cmd/kvmd` с подкомандами для сопутствующих демонов.
+3. **Платформенная изоляция через build-теги.** Логика ядра — кроссплатформенная;
+   Linux/железо-специфика (OTG, GPIO, SPI, I2C) — в файлах с `//go:build linux`.
+4. **Горутины вместо `multiprocessing`.** HID-очереди, поллеры, notifier — обычные
+   каналы и `context`, без межпроцессного обмена.
+5. **Внешние процессы — через `os/exec`** с контекстом и супервизией (ustreamer).
+6. **Конфиг — байт-совместим** с существующими YAML (`main.yaml` + `override*.yaml`).
+
+## 2. Структура репозитория
+
+```
+pikvmgo/
+├── go.mod
+├── Makefile
+├── cmd/
+│   └── kvmd/                 # единая точка входа + подкоманды демонов
+│       └── main.go
+├── internal/
+│   ├── htserver/             # HTTP + WebSocket сервер (Unix socket, SO_PASSCRED)
+│   ├── htclient/             # HTTP/WS-клиент для межпроцессного общения
+│   ├── config/               # замена yamlconf: loader, merger, scheme, dump
+│   ├── validators/           # валидаторы значений
+│   ├── logging/              # log/slog + access-log формат
+│   ├── aioproc/              # запуск/логирование/остановка дочерних процессов
+│   ├── aiotools/             # notifier, фоновые задачи, shield
+│   ├── fsnotify/             # обёртка над github.com/fsnotify/fsnotify
+│   ├── keyboard/             # раскладки (генерация из keymap.csv), маппинги
+│   ├── mouse/                # диапазоны и дельты мыши
+│   ├── crypto/               # токены, пароли (bcrypt), TOTP
+│   ├── tools/                # утилиты, форматирование
+│   ├── env/                  # префиксы путей (ETC/SYSFS/PROC)
+│   ├── edid/                 # EDID/bitbang
+│   ├── pwm/                  # PWM
+│   ├── usb/                  # USB-утилиты
+│   ├── network/              # сетевые утилиты
+│   ├── plugins/
+│   │   ├── hid/              # BaseHid + otg/serial/spi/bt/ch9329
+│   │   ├── atx/              # BaseAtx + gpio/disabled
+│   │   ├── msd/              # BaseMsd + otg/disabled
+│   │   ├── auth/             # htpasswd/http/ldap/pam/radius/onetime/forbidden
+│   │   └── ugpio/            # BaseUserGpioDriver + 20+ драйверов
+│   ├── clients/              # клиенты kvmd/nbd/pst/streamer
+│   ├── nbd/                  # NBD-контроллер, устройство, remotes
+│   └── apps/
+│       ├── kvmd/             # главный демон (server, auth, info, logreader, ugpio,
+│       │   │                 #   streamer, snapshoter, switch, alerts, api/, redfish)
+│       │   └── ...
+│       ├── vnc/              # RFB
+│       ├── ipmi/
+│       ├── media/
+│       ├── nbd/
+│       ├── pst/  pstrun/
+│       ├── otg/  otgnet/  otgmsd/  otgconf/
+│       ├── oled/
+│       ├── watchdog/
+│       ├── janus/
+│       ├── localhid/
+│       ├── edidconf/ override/ htpasswd/ totp/ swctl/ ngxmkconf/
+│       └── helpers/          # remount, swapfiles
+├── web/                      # фронтенд (переносится как есть, не меняем)
+├── configs/                  # конфиги/юниты/udev (адаптируются под Go)
+├── scripts/                  # shell-скрипты (часть портируется в Go)
+└── docs/                     # эта документация
+```
+
+## 3. Слои и зависимости
+
+```
+cmd/kvmd
+   └── internal/apps/* ────┐
+                           ├── internal/plugins/* ── internal/{keyboard,mouse,...}
+   └── internal/clients ───┤
+                           └── internal/htserver / htclient
+   internal/config ── internal/validators
+   всё ── internal/{logging,aioproc,aiotools,tools,env}
+```
+
+Правило: `internal/htserver` не знает о подсистемах; `apps/kvmd` регистрирует
+обработчики и подсистемы через единый интерфейс.
+
+## 4. HTTP/WS-слой (`internal/htserver`)
+
+Замена `htserver.py` с сохранением контракта:
+
+- **Транспорт:** `net.Listen("unix", path)`; `SO_PASSCRED` через
+  `golang.org/x/sys/unix.SetsockoptInt(fd, SOL_SOCKET, SO_PASSCRED, 1)`; `chmod` сокета;
+  удаление старого сокета при старте.
+- **Роутинг:** реестр обработчиков `(method, path, authRequired, allowUSC, handler)`,
+  регистрируемый «декораторами»; `gin` используется как mux/мидлвари-слой.
+- **WS:** `gorilla/websocket`; heartbeat; текстовые события `{event_type, event}` и
+  бинарные кадры `op + payload`.
+- **Единый конверт ответа:** `{"ok": bool, "result": {...}}` либо
+  `{"error": name, "error_msg": msg}` (JSON с сортировкой ключей и отступом 4 —
+  как в оригинале).
+- **Маппинг ошибок:** `ValidatorError`/`OperationError` → 400, `Unauthorized` → 401,
+  `Forbidden` → 403, `IsBusy` → 409, `Unavailable` → 503.
+- **Авторизация:** цепочка проверок `X-KVMD-User/Passwd` → cookie-токен → HTTP Basic →
+  Unix-credentials (USC) для разрешённых путей.
+- **Access-log** с кастомным форматом (совместимость с nginx-логами).
+
+## 5. Конкурентность
+
+| Python | Go |
+|---|---|
+| `asyncio.create_task` | горутина под `context.Context` |
+| `aiomulti.AioMpProcess` (HID в отдельном процессе) | горутина + канал команд |
+| `aiomulti.AioMpQueue` | буферизованный канал (`chan []byte`) |
+| `AioNotifier` | `sync.Cond` / канал-сигнал |
+| `aiomulti.AioSharedFlags` | `atomic`/`sync.Mutex` + поле состояния |
+| `shield_fg`, `wait_all_short_tasks` | `errgroup` + `WaitGroup` |
+| fork для helper'ов | отдельные процессы через `os/exec` |
+
+Поллеры состояния подсистем (`poll_state`) — горутина, публикующая изменения в
+broadcast-шину WS.
+
+## 6. Управление внешними процессами
+
+`ustreamer` запускается/перезапускается как дочерний процесс (`internal/aioproc`):
+`pre_start_cmd` → процесс → лог stdout → `post_stop_cmd`, с задержками `reset_delay` /
+`shutdown_delay` (как в `streamer/runner.py`). Управление — через `exec.CommandContext`
+и сигналы.
+
+`nginx`/`janus` — внешние сервисы systemd; демоны (`kvmd-nginx-mkconf`, `kvmd-janus`)
+только генерируют конфиг/следят за процессом. Переписывания самих бинарников нет.
+
+## 7. Платформенная изоляция
+
+- `plugins/hid/ch9329` + `plugins/hid/serial` — основной путь для x86.
+- `plugins/hid/otg`, `plugins/msd/otg`, `plugins/atx/gpio` — за `//go:build linux && arm*`
+  (или отдельный тег `pikvm_otg`), на x86 неактивны.
+- Абстракция `BaseHid`/`BaseAtx`/`BaseMsd`/`BaseUserGpioDriver` сохраняет единый API
+  для подсистем.
+
+## 8. Обработка ошибок
+
+- Типизированные ошибки (`OperationError`, `IsBusyError`, валидаторы) → одинаковые
+  JSON-ответы и коды, что и в Python.
+- Паника в горутине-подсистеме не роняет демон: `recover` + логирование + рестарт
+  (аналог «deadly task»).
+
+## 9. Сборка
+
+- Один `go build` → статический бинарник (`CGO_ENABLED=0` там, где возможно; cgo только
+  для libgpiod/SPI/I2C/PAM на соответствующих платформах).
+- Кросс-компиляция под `linux/amd64` из коробки.
+- `Makefile` с целями: `build`, `test`, `lint`, `docs`, `run`, `package`.

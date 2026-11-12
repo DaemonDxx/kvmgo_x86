@@ -1,0 +1,139 @@
+# План миграции
+
+Поэтапный план переписывания KVMD на Go. Фазы упорядочены так, чтобы после Фазы 1
+уже был рабочий KVM-путь, а риск снижался на ранних этапах.
+
+Обозначения приоритета: **P0** — критично для запуска, **P1** — основной функционал,
+**P2** — по мере необходимости.
+
+---
+
+## Фаза 0 — Каркас и фундамент (P0) — в работе
+
+Цель: скелет проекта, конфиг, HTTP/WS-каркас, раскладки.
+
+- [x] `go.mod`, структура `cmd/`+`internal/`, `Makefile` (`build`, `test`, `lint`, `docs`).
+- [x] `internal/config` — замена `yamlconf`:
+  - [x] загрузка `main.yaml`, `override.d/*.yaml` (сортировка), `override.yaml`;
+  - [x] legacy `auth.yaml` (стадия 1.5, для совместимости);
+  - [x] глубокое слияние (`merger`), схема `Option`/`Section`, `unpack_as`;
+  - [x] валидаторы (`internal/validators`), тип hint'ов `HEX`/`OCT`/`INLINED_ITEMS`;
+  - [ ] `patch_raw` (legacy-миграции: `wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`);
+  - [ ] `patch_dynamic` (подмешивание опций плагинов по `type`);
+  - [x] dump-режим `-m` / `-M`.
+- [x] `internal/htserver`:
+  - [x] Unix-сокет + `SO_PASSCRED` (на Linux), `chmod`, удаление старого сокета;
+  - [x] реестр `(method, path, authRequired, allowUSC, handler)` + мидлвари;
+  - [x] JSON-конверт `{"ok","result"}` / `{"error","error_msg"}`;
+  - [x] WS: текстовые события и бинарные кадры, heartbeat, broadcast;
+  - [x] access-log (упрощённый формат; точный nginx-формат — позже).
+- [ ] `internal/htclient` — WS/HTTP-клиент (замена `clients/`).
+- [x] `internal/{logging,aioproc,aiotools,tools,env}`; [ ] `fsnotify`.
+- [x] `internal/keyboard` — генератор `cmd/genkeymap` из `keymap.csv` + `KEYMAP`/`WEB_TO_EVDEV`.
+- [x] `cmd/kvmd` — точка входа: парсинг аргументов, загрузка конфига, `--run`, `-m`/`-M`.
+- [ ] Применение hint'ов (`HEX`/`OCT`) при дампе YAML.
+
+**Готово, когда:** бинарник стартует, читает существующие конфиги, слушает сокет,
+отвечает на WS `ping`→`pong` и на бинарный ping (op 0 → op 255).
+
+**Статус:** критерий готовности достигнут — `kvmd -M` корректно собирает конфиг из
+реального `main.yaml`, сервер на Unix-сокете отвечает на WS `loop`/`ping` и бинарный
+ping (покрыто `internal/htserver/htserver_test.go`).
+
+---
+
+## Фаза 1 — Ядро KVM (P0)
+
+Цель: рабочий путь «клавиатура/мышь/видео» через CH9329 на x86.
+
+- [ ] `internal/plugins/hid`:
+  - [ ] `BaseHid` (интерфейс, состояние, джитглер, события);
+  - [ ] **`ch9329`** — протокол UART→USB-HID (см. [hid-protocol.md](hid-protocol.md));
+  - [ ] `serial` (`_mcu` протокол) — как запасной/совместимый;
+  - [ ] `otg`/`bt`/`spi` — заглушки/за build-тегами (P2).
+- [ ] `internal/plugins/atx` — через ugpio (сеть/USB-реле); `disabled`.
+- [ ] `internal/plugins/auth` — `htpasswd` (bcrypt), internal users, TOTP.
+- [ ] `internal/apps/kvmd`:
+  - [ ] `AuthManager` (login/logout, токены, USC, TOTP);
+  - [ ] `InfoManager` (system/hw/meta);
+  - [ ] `Streamer` — управление `ustreamer` (запуск/рестарт/параметры/состояние);
+  - [ ] HTTP/WS-хендлеры: `/auth/*`, `/info`, `/hid*`, `/atx*`, `/streamer*`, `/ws`.
+- [ ] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
+- [ ] Golden-тесты совместимости против Python-демона.
+
+**Готово, когда:** существующий фронтенд подключается, вводит клавиши/мышь через
+CH9329, видит состояние стрима и HID.
+
+---
+
+## Фаза 2 — Полный функционал kvmd (P1)
+
+- [ ] `internal/plugins/msd` — OTG (build-tag) / `disabled` (x86 по умолчанию).
+- [ ] `internal/plugins/ugpio` — все 20+ драйверов.
+- [ ] `internal/apps/kvmd`:
+  - [ ] `logreader`, `switch` (chain/device/proto/state/storage), `alerts`, `snapshoter`;
+  - [ ] `info/fan`, `info/health`, `info/uptime`, `info/extras`;
+  - [ ] `api/export` (Prometheus metrics);
+  - [ ] `api/redfish` (root/atx/msd).
+- [ ] Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime`, `forbidden`.
+- [ ] Раздел `/streamer/ocr` и `kvmd.ocr` — **исключены** (ADR-006).
+
+**Готово, когда:** достигнут паритет REST+WS API с Python-версией (кроме OCR),
+golden-тесты зелёные.
+
+---
+
+## Фаза 3 — Сопутствующие демоны (P1)
+
+- [ ] `internal/apps/vnc` — RFB-сервер (шифрование, кодировки, рендер, шрифты).
+- [ ] `internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL).
+- [ ] `internal/apps/media` — memsink + HTTP/WS.
+- [ ] `internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd).
+- [ ] `internal/apps/pst` + `pstrun`.
+- [ ] `otg`, `otgnet`, `otgmsd`, `otgconf`, `oled`, `watchdog`, `janus`, `localhid`.
+- [ ] Утилиты: `htpasswd`, `totp`, `edidconf`, `override`, `swctl`, `ngxmkconf`.
+- [ ] Helper'ы: `remount`, `swapfiles`.
+
+**Готово, когда:** все entry points из `setup.py` имеют Go-аналог и проходят smoke-тесты.
+
+---
+
+## Фаза 4 — Встраивание внешних бинарников
+
+**Не выполняется.** `nginx`, `ustreamer`, `janus` остаются внешними (ADR-005).
+Раздел сохранён для истории; работы здесь нет.
+
+---
+
+## Фаза 5 — Упаковка и сопровождение (P1)
+
+- [ ] systemd-юниты (`configs/os/services`) — адаптировать пути/имена.
+- [ ] udev-правила, sysusers, tmpfiles, sudoers.
+- [ ] PKGBUILD/пакет под x86 (или deb/rpm/образ — по договорённости).
+- [ ] Портирование shell-скриптов (`scripts/*`): `kvmd-gencert`, `kvmd-bootconfig`,
+      `kvmd-udev-*`, `kvmd-ucamera-prepare`, `kvmd-certbot`, `kvmd-update-switch`.
+- [ ] CI: сборка, линтеры, unit- и интеграционные тесты.
+- [ ] Golden-тесты API Python↔Go, e2e с реальным фронтендом.
+- [ ] Документация: обновить `docs/` по факту реализации.
+
+**Готово, когда:** пакет ставится на эталонную x86-машину, сервисы поднимаются,
+фронтенд работает end-to-end.
+
+---
+
+## Порядок и зависимости
+
+```
+Фаза 0 ──► Фаза 1 ──► Фаза 2 ──► Фаза 3 ──► Фаза 5
+                     └──────────────────────► (golden-тесты, упаковка)
+```
+
+## Риски
+
+| Риск | Митигация |
+|---|---|
+| Расхождения API/WS | Golden-тесты «Python ↔ Go» с первых дней Фазы 1 |
+| Семантика `yamlconf` | Тесты слияния/валидации на реальных конфигах всех платформ |
+| Платформенная изоляция | Build-теги `linux/amd64` как основной профиль сборки |
+| Объём (36k LOC + демоны) | Фазовость; рабочий результат уже после Фазы 1 |
+| NBD/VNC/IPMI — сложные протоколы | Отдельные фазы, изолированные пакеты |

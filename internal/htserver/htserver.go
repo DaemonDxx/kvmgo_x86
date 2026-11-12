@@ -1,0 +1,339 @@
+// Package htserver is the Go reimplementation of kvmd/htserver.py.
+package htserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"reflect"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
+)
+
+// HTTPError is an error with an associated HTTP status code.
+type HTTPError struct {
+	Msg    string
+	Status int
+}
+
+func (e *HTTPError) Error() string     { return e.Msg }
+func (e *HTTPError) ErrorName() string { return "HTTPError" }
+
+// NewHTTPError builds an HTTPError.
+func NewHTTPError(msg string, status int) *HTTPError { return &HTTPError{Msg: msg, Status: status} }
+
+var (
+	// ErrUnauthorized is returned when authentication is required and missing.
+	ErrUnauthorized = &HTTPError{Msg: "Unauthorized", Status: 401}
+	// ErrForbidden is returned when credentials are invalid.
+	ErrForbidden = &HTTPError{Msg: "Forbidden", Status: 403}
+	// ErrUnavailable is returned when a service is unavailable.
+	ErrUnavailable = &HTTPError{Msg: "Service Unavailable", Status: 503}
+)
+
+// NamedError lets errors report their Python-compatible class name.
+type NamedError interface {
+	ErrorName() string
+}
+
+// StatusCoder lets errors report their HTTP status.
+type StatusCoder interface {
+	StatusCode() int
+}
+
+// AuthChecker is implemented by the application auth manager.
+type AuthChecker interface {
+	// Check returns nil on success, or an error (e.g. ErrUnauthorized).
+	Check(r *http.Request, authRequired, allowUSC bool) error
+}
+
+// HandlerFunc handles an HTTP request and returns a JSON result.
+type HandlerFunc func(*gin.Context) (any, error)
+
+// RawHandlerFunc handles an HTTP request and writes the response itself.
+type RawHandlerFunc func(*gin.Context) error
+
+// WsTextHandler handles a textual websocket event.
+type WsTextHandler func(*WsSession, map[string]any) error
+
+// WsBinHandler handles a binary websocket frame (payload after the op byte).
+type WsBinHandler func(*WsSession, []byte) error
+
+// WsOpenHandler runs after a websocket session is accepted.
+type WsOpenHandler func(*WsSession) error
+
+// WsOptions configures a websocket endpoint.
+type WsOptions struct {
+	Path    string
+	Session func(*gin.Context) map[string]any
+	OnOpen  WsOpenHandler
+}
+
+// RunConfig configures the server listener.
+type RunConfig struct {
+	UnixPath  string
+	UnixRm    bool
+	UnixMode  os.FileMode
+	Heartbeat time.Duration
+	Logger    *slog.Logger
+}
+
+// Server is an HTTP + WebSocket server over a Unix socket.
+type Server struct {
+	engine    *gin.Engine
+	auth      AuthChecker
+	heartbeat time.Duration
+	logger    *slog.Logger
+
+	upgrader websocket.Upgrader
+
+	wsMu       sync.Mutex
+	wsSessions map[*WsSession]struct{}
+	wsText     map[string]WsTextHandler
+	wsBin      map[byte]WsBinHandler
+}
+
+// New creates a new Server.
+func New(auth AuthChecker, logger *slog.Logger) *Server {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	s := &Server{
+		engine:     gin.New(),
+		auth:       auth,
+		logger:     logger,
+		wsSessions: map[*WsSession]struct{}{},
+		wsText:     map[string]WsTextHandler{},
+		wsBin:      map[byte]WsBinHandler{},
+		upgrader: websocket.Upgrader{
+			CheckOrigin: func(*http.Request) bool { return true },
+		},
+	}
+	s.engine.Use(s.accessLog())
+	return s
+}
+
+// Engine exposes the underlying gin engine (for advanced use).
+func (s *Server) Engine() *gin.Engine { return s.engine }
+
+// AddHTTP registers a JSON handler.
+func (s *Server) AddHTTP(method, path string, authRequired, allowUSC bool, h HandlerFunc) {
+	s.engine.Handle(method, path, func(c *gin.Context) {
+		if err := s.checkAuth(c, authRequired, allowUSC); err != nil {
+			WriteError(c, err)
+			return
+		}
+		result, err := h(c)
+		if err != nil {
+			WriteError(c, err)
+			return
+		}
+		WriteJSON(c, result)
+	})
+}
+
+// AddRaw registers a handler that writes its own response.
+func (s *Server) AddRaw(method, path string, authRequired, allowUSC bool, h RawHandlerFunc) {
+	s.engine.Handle(method, path, func(c *gin.Context) {
+		if err := s.checkAuth(c, authRequired, allowUSC); err != nil {
+			WriteError(c, err)
+			return
+		}
+		if err := h(c); err != nil {
+			WriteError(c, err)
+		}
+	})
+}
+
+// AddWSText registers a textual websocket event handler.
+func (s *Server) AddWSText(eventType string, h WsTextHandler) {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	s.wsText[eventType] = h
+}
+
+// AddWSBin registers a binary websocket handler for the given op.
+func (s *Server) AddWSBin(op byte, h WsBinHandler) {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	s.wsBin[op] = h
+}
+
+// AddWS registers a websocket endpoint.
+func (s *Server) AddWS(opts WsOptions) {
+	s.engine.GET(opts.Path, func(c *gin.Context) {
+		conn, err := s.upgrader.Upgrade(c.Writer, c.Request, nil)
+		if err != nil {
+			s.logger.Warn("websocket upgrade failed", "err", err)
+			return
+		}
+		ws := &WsSession{conn: conn, server: s, kwargs: map[string]any{}}
+		if opts.Session != nil {
+			ws.kwargs = opts.Session(c)
+		}
+		s.addWs(ws)
+		defer s.removeWs(ws)
+
+		if s.heartbeat > 0 {
+			ws.startHeartbeat(s.heartbeat)
+		}
+		if opts.OnOpen != nil {
+			if err := opts.OnOpen(ws); err != nil {
+				s.logger.Warn("websocket on-open failed", "err", err)
+			}
+		}
+		ws.readLoop()
+	})
+}
+
+func (s *Server) checkAuth(c *gin.Context, authRequired, allowUSC bool) error {
+	if s.auth == nil {
+		return nil
+	}
+	return s.auth.Check(c.Request, authRequired, allowUSC)
+}
+
+func (s *Server) addWs(ws *WsSession) {
+	s.wsMu.Lock()
+	s.wsSessions[ws] = struct{}{}
+	n := len(s.wsSessions)
+	s.wsMu.Unlock()
+	s.logger.Debug("registered ws session", "clients", n)
+}
+
+func (s *Server) removeWs(ws *WsSession) {
+	s.wsMu.Lock()
+	delete(s.wsSessions, ws)
+	n := len(s.wsSessions)
+	s.wsMu.Unlock()
+	ws.Close()
+	s.logger.Debug("removed ws session", "clients", n)
+}
+
+// Broadcast sends a textual event to every websocket session.
+func (s *Server) Broadcast(eventType string, event any) {
+	s.wsMu.Lock()
+	sessions := make([]*WsSession, 0, len(s.wsSessions))
+	for ws := range s.wsSessions {
+		sessions = append(sessions, ws)
+	}
+	s.wsMu.Unlock()
+	for _, ws := range sessions {
+		if err := ws.SendEvent(eventType, event); err != nil {
+			s.logger.Debug("broadcast failed", "err", err)
+		}
+	}
+}
+
+// Sessions returns a snapshot of active websocket sessions.
+func (s *Server) Sessions() []*WsSession {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	out := make([]*WsSession, 0, len(s.wsSessions))
+	for ws := range s.wsSessions {
+		out = append(out, ws)
+	}
+	return out
+}
+
+// Run serves HTTP/WS on a Unix socket until ctx is cancelled.
+func (s *Server) Run(ctx context.Context, cfg RunConfig) error {
+	if cfg.Logger != nil {
+		s.logger = cfg.Logger
+	}
+	s.heartbeat = cfg.Heartbeat
+
+	if cfg.UnixRm {
+		if err := os.Remove(cfg.UnixPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("can't remove unix socket %q: %w", cfg.UnixPath, err)
+		}
+	}
+	ln, err := listenUnix(ctx, cfg.UnixPath, cfg.UnixMode)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+
+	srv := &http.Server{Handler: s.engine}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+
+	s.logger.Info("listening", "socket", cfg.UnixPath)
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// --- responses ---
+
+// WriteJSON writes the {"ok":true,"result":...} envelope.
+func WriteJSON(c *gin.Context, result any) {
+	if result == nil {
+		result = map[string]any{}
+	}
+	data, err := json.MarshalIndent(map[string]any{"ok": true, "result": result}, "", "    ")
+	if err != nil {
+		WriteError(c, err)
+		return
+	}
+	c.Data(http.StatusOK, "application/json; charset=utf-8", data)
+}
+
+// WriteError writes the error envelope with the proper status.
+func WriteError(c *gin.Context, err error) {
+	status := http.StatusBadRequest
+	if sc, ok := err.(StatusCoder); ok {
+		status = sc.StatusCode()
+	} else if he, ok := err.(*HTTPError); ok {
+		status = he.Status
+	}
+	name := ErrorName(err)
+	data, _ := json.MarshalIndent(map[string]any{
+		"ok":        false,
+		"error":     name,
+		"error_msg": err.Error(),
+	}, "", "    ")
+	c.Data(status, "application/json; charset=utf-8", data)
+}
+
+// ErrorName returns the Python-compatible error class name.
+func ErrorName(err error) string {
+	var named NamedError
+	if errors.As(err, &named) {
+		return named.ErrorName()
+	}
+	t := reflect.TypeOf(err)
+	if t == nil {
+		return "Error"
+	}
+	if t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	return t.Name()
+}
+
+func (s *Server) accessLog() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		s.logger.Info("access",
+			"method", c.Request.Method,
+			"path", c.Request.URL.Path,
+			"status", c.Writer.Status(),
+			"size", c.Writer.Size(),
+			"duration", time.Since(start).String(),
+		)
+	}
+}
