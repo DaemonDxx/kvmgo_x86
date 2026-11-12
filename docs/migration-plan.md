@@ -18,7 +18,7 @@
   - [x] legacy `auth.yaml` (стадия 1.5, для совместимости);
   - [x] глубокое слияние (`merger`), схема `Option`/`Section`, `unpack_as`;
   - [x] валидаторы (`internal/validators`), тип hint'ов `HEX`/`OCT`/`INLINED_ITEMS`;
-  - [ ] `patch_raw` (legacy-миграции: `wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`);
+  - [x] `patch_raw` (legacy-миграции: `wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`);
   - [x] `patch_dynamic` для `kvmd.hid` (`ch9329`), `kvmd.atx` (опции `disabled`/`gpio`), `kvmd.msd` (опции `disabled`/`otg`) и `kvmd.auth`; [ ] для `gpio`;
   - [x] dump-режим `-m` / `-M`.
 - [x] `internal/htserver`:
@@ -28,10 +28,10 @@
   - [x] WS: текстовые события и бинарные кадры, heartbeat, broadcast;
   - [x] access-log (упрощённый формат; точный nginx-формат — позже).
 - [x] `internal/htclient` — WS/HTTP-клиент (замена `clients/`).
-- [x] `internal/{logging,aioproc,aiotools,tools,env}`; [ ] `fsnotify`.
+- [x] `internal/{logging,aioproc,aiotools,tools,env}`; [x] `fsnotify` (обёртка без рантайм-потребителей).
 - [x] `internal/keyboard` — генератор `cmd/genkeymap` из `keymap.csv` + `KEYMAP`/`WEB_TO_EVDEV`.
 - [x] `cmd/kvmd` — точка входа: парсинг аргументов, загрузка конфига, `--run`, `-m`/`-M`.
-- [ ] Применение hint'ов (`HEX`/`OCT`) при дампе YAML.
+- [x] Применение hint'ов (`HEX`/`OCT`/`INLINED_ITEMS`) при дампе YAML.
 
 **Готово, когда:** бинарник стартует, читает существующие конфиги, слушает сокет,
 отвечает на WS `ping`→`pong` и на бинарный ping (op 0 → op 255).
@@ -63,7 +63,7 @@ ping (покрыто `internal/htserver/htserver_test.go`).
   - [x] `Streamer` — `Params`, `Runner` (запуск/рестарт/остановка `ustreamer`),
     `/state`, snapshot/preview, `TriggerState`/`PollState` и stream-контроллер;
   - [x] HTTP/WS-хендлеры `/hid*`, `/info`, `/ws`, `/streamer*`, `/auth/*`,
-    `/atx*` и `/msd*` (тип `disabled`); [ ] `/gpio*`, `/switch*`.
+    `/atx*` и `/msd*` (тип `disabled`); [ ] `/gpio*`.
 - [x] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
 - [x] Golden-тесты совместимости против Python-демона — срез №1 (HID/auth/info/streamer,
   HTTP+WS), см. `internal/apps/kvmd/testdata/golden`; полный паритет — в Фазе 2.
@@ -87,15 +87,15 @@ stream-контроллер, WS `streamer`/`clients`), ATX-подсистема 
 - [ ] `internal/plugins/msd` — OTG (build-tag) / `disabled` (x86 по умолчанию).
 - [ ] `internal/plugins/ugpio` — все 20+ драйверов.
 - [ ] `internal/apps/kvmd`:
-  - [ ] `logreader`, `switch` (chain/device/proto/state/storage), `alerts`, `snapshoter`;
+  - [ ] `logreader`, `alerts`, `snapshoter`; (`switch` — вне scope, см. ниже);
   - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`);
   - [ ] `api/export` (Prometheus metrics);
   - [ ] `api/redfish` (root/atx/msd).
 - [ ] Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime` (`forbidden` уже есть).
 - [ ] Раздел `/streamer/ocr` и `kvmd.ocr` — **исключены** (ADR-006).
 
-**Готово, когда:** достигнут паритет REST+WS API с Python-версией (кроме OCR),
-golden-тесты зелёные.
+**Готово, когда:** достигнут паритет REST+WS API с Python-версией (кроме OCR и
+исключённых фич), golden-тесты зелёные.
 
 ---
 
@@ -134,6 +134,16 @@ golden-тесты зелёные.
 
 **Готово, когда:** пакет ставится на эталонную x86-машину, сервисы поднимаются,
 фронтенд работает end-to-end.
+
+---
+
+## Вне scope
+
+По решению для этого проекта не реализуется:
+
+- **`/switch`** — KVM-свитч (`apps/kvmd/switch/*`: chain/device/proto/state/storage,
+  EDID и цвета портов) и связанные с ним API/UI. Многопортовый свитч не нужен.
+- `kvmd-update-switch` и прочие утилиты управления свитчем.
 
 ---
 
