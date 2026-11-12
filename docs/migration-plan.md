@@ -19,7 +19,7 @@
   - [x] глубокое слияние (`merger`), схема `Option`/`Section`, `unpack_as`;
   - [x] валидаторы (`internal/validators`), тип hint'ов `HEX`/`OCT`/`INLINED_ITEMS`;
   - [ ] `patch_raw` (legacy-миграции: `wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`);
-  - [x] `patch_dynamic` для `kvmd.hid` (`ch9329`), `kvmd.atx` (опции `disabled`/`gpio`) и `kvmd.auth`; [ ] для `msd`/`gpio`;
+  - [x] `patch_dynamic` для `kvmd.hid` (`ch9329`), `kvmd.atx` (опции `disabled`/`gpio`), `kvmd.msd` (опции `disabled`/`otg`) и `kvmd.auth`; [ ] для `gpio`;
   - [x] dump-режим `-m` / `-M`.
 - [x] `internal/htserver`:
   - [x] Unix-сокет + `SO_PASSCRED` (на Linux), `chmod`, удаление старого сокета;
@@ -53,6 +53,8 @@ ping (покрыто `internal/htserver/htserver_test.go`).
   - [ ] `otg`/`bt`/`spi` — заглушки/за build-тегами (P2).
 - [x] `internal/plugins/atx` — интерфейс `BaseAtx`, тип `disabled`, опции `gpio`;
   [ ] реальные GPIO-реле (libgpiod/aiogp, `AioExclusiveRegion`).
+- [x] `internal/plugins/msd` — интерфейс `BaseMsd`, reader/writer-абстракции,
+  тип `disabled`, опции `otg`; [ ] реальное OTG-хранилище и стриминг образов.
 - [x] `internal/plugins/auth` — `htpasswd` (LDAP salted SHA, `$6$`/`$5$`/`$apr1$`) и `forbidden`;
   [ ] внешние бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`.
 - [x] `internal/apps/kvmd` — каркас демона и HID-подсистема:
@@ -60,8 +62,8 @@ ping (покрыто `internal/htserver/htserver_test.go`).
   - [x] `InfoManager` (system/auth/meta/extras/health/uptime/node/fan, legacy `hw`);
   - [x] `Streamer` — `Params`, `Runner` (запуск/рестарт/остановка `ustreamer`),
     `/state`, snapshot/preview, `TriggerState`/`PollState` и stream-контроллер;
-  - [x] HTTP/WS-хендлеры `/hid*`, `/info`, `/ws`, `/streamer*`, `/auth/*` и
-    `/atx*` (тип `disabled`); [ ] `/msd*`, `/gpio*`, `/switch*`.
+  - [x] HTTP/WS-хендлеры `/hid*`, `/info`, `/ws`, `/streamer*`, `/auth/*`,
+    `/atx*` и `/msd*` (тип `disabled`); [ ] `/gpio*`, `/switch*`.
 - [x] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
 - [x] Golden-тесты совместимости против Python-демона — срез №1 (HID/auth/info/streamer,
   HTTP+WS), см. `internal/apps/kvmd/testdata/golden`; полный паритет — в Фазе 2.
@@ -73,9 +75,10 @@ CH9329, видит состояние стрима и HID.
 (`/auth/*`, cookie-сессии, expire/extend, TOTP, USC), info-слой
 (`InfoManager`, `/info`, WS `info`, legacy `hw`) и streamer
 (`Params`, `Runner`, `/state`, snapshot/preview, HTTP-API `/streamer*`,
-stream-контроллер, WS `streamer`/`clients`) и ATX-подсистема (тип `disabled`,
-`/atx*`, WS `atx`; `gpio` — только опции конфига) реализованы и покрыты
-unit/integration-тестами; остальные подсистемы Фазы 1 ещё в работе.
+stream-контроллер, WS `streamer`/`clients`), ATX-подсистема (тип `disabled`,
+`/atx*`, WS `atx`; `gpio` — только опции конфига) и MSD-подсистема (тип
+`disabled`, `/msd*`, WS `msd`; `otg` — только опции конфига) реализованы и
+покрыты unit/integration-тестами; остальные подсистемы Фазы 1 ещё в работе.
 
 ---
 

@@ -14,6 +14,9 @@ HTTP (`http/<scenario>/*.json`) — статус, заголовки (`content-t
   `/hid/set_connected`, `/hid/reset`, `/hid/events/*`;
 - `/atx`, `/atx/power`, `/atx/click` (успешное состояние, `400`
   `AtxDisabledError`, ошибки валидаторов `action`/`button`);
+- `/msd`, `/msd/set_params`, `/msd/set_connected`, `/msd/remove`, `/msd/reset`,
+  `/msd/read`, `/msd/write` (успешное состояние, `400` `MsdDisabledError`,
+  ошибки валидатора имени образа);
 - `/info` (legacy и non-legacy, `fields`), `/auth/check`, `/auth/login`,
   `/auth/logout`;
 - `/streamer`, `/streamer/snapshot`, `/streamer/set_params`,
@@ -21,13 +24,14 @@ HTTP (`http/<scenario>/*.json`) — статус, заголовки (`content-t
 - ошибки валидаторов, `401`/`403`, неизвестный маршрут (`404: Not Found`).
 
 WebSocket (`ws/base.json`) — события при подключении (`loop`, `hid`,
-`hid_keymaps`, `atx`, `info`, `streamer`, `clients`), текстовый `ping` → `pong`,
-бинарный `op=0` → `op=255`, приём ввода `op 1..5` и текстовых событий.
+`hid_keymaps`, `atx`, `msd`, `info`, `streamer`, `clients`), текстовый `ping` →
+`pong`, бинарный `op=0` → `op=255`, приём ввода `op 1..5` и текстовых событий.
 `ws/auth-auth.json` фиксирует отказ рукопожатия без учётных данных.
 
-`AtxIsBusyError` → `409` в golden не воспроизводится: тип `disabled` всегда
-занят только `AtxDisabledError`. Соответствие статуса проверяется unit-тестом
-`internal/apps/kvmd/atxapi_test.go` через `StatusCode()`.
+`AtxIsBusyError`/`MsdIsBusyError` → `409` в golden не воспроизводятся: типы
+`disabled` всегда отвечают `AtxDisabledError`/`MsdDisabledError`. Соответствие
+статусов проверяется unit-тестами `internal/apps/kvmd/atxapi_test.go` и
+`msdapi_test.go` через `StatusCode()`.
 
 ## Запуск
 

@@ -2,8 +2,9 @@
 
 Актуально на момент завершения **Фазы 0**, HID-части и auth-слоя **Фазы 1**,
 info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
-(`Params`, `Runner`, `Streamer`, HTTP API и stream-контроллер) и ATX-подсистемы
-(тип `disabled`; `gpio` — только опции конфига).
+(`Params`, `Runner`, `Streamer`, HTTP API и stream-контроллер), ATX-подсистемы
+(тип `disabled`; `gpio` — только опции конфига) и MSD-подсистемы (тип `disabled`;
+`otg` — только опции конфига).
 
 ## Что уже реализовано
 
@@ -11,7 +12,7 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 |---|---|
 | `cmd/kvmd` | точка входа: флаги `--main-config`, `--legacy-auth-config`, `--override-dir`, `--override-config`, `-m`, `-M`, `--run`; загрузка/динамика конфига, запуск `internal/apps/kvmd` |
 | `cmd/genkeymap` | генератор `internal/keyboard/mappings.go` из `keymap.csv` |
-| `internal/config` | загрузка YAML, слияние (main + legacy auth + override.d + override), схема `Option`/`Scheme`/`Section`, `unpack_as`, валидаторы, dump `-m`/`-M`, `PatchDynamic` для `kvmd.hid`, `kvmd.atx` и `kvmd.auth` |
+| `internal/config` | загрузка YAML, слияние (main + legacy auth + override.d + override), схема `Option`/`Scheme`/`Section`, `unpack_as`, валидаторы, dump `-m`/`-M`, `PatchDynamic` для `kvmd.hid`, `kvmd.atx`, `kvmd.msd` и `kvmd.auth` |
 | `internal/validators` | базовые, пути, auth, сеть, железо, KVM, HID, ugpio, switch |
 | `internal/htserver` | Unix-сокет (+`SO_PASSCRED` на Linux), HTTP-роутинг, JSON-конверт, WS (текст/бинарь), heartbeat, broadcast, access-log |
 | `internal/htclient` | HTTP/WS-клиент поверх Unix-сокетов: User-Agent, конверт ошибок, `GetResult`/`PostResult`, JSON-события и бинарные кадры |
@@ -21,8 +22,9 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 | `internal/plugins/hid/ch9329` | `Chip`/`ChipConnection` (кадры `57 AB …`, checksum, LED/ошибки), `Keyboard`, `Mouse`, `Plugin` (горутина + очередь команд + backoff) |
 | `internal/plugins/hid/registry` | выбор плагина по `kvmd.hid.type` и динамические опции |
 | `internal/plugins/atx` | интерфейс `BaseAtx`, ошибки `AtxDisabledError` (400) и `AtxIsBusyError` (409), заглушка `disabled`, опции `gpio`, реестр плагинов |
+| `internal/plugins/msd` | интерфейс `BaseMsd`, reader/writer-абстракции, ошибки `MsdDisabledError` (400) и `MsdIsBusyError` (409), заглушка `disabled`, опции `otg`, реестр плагинов |
 | `internal/plugins/auth` | `BaseAuthService`, `htpasswd` (SSHA-512/256, `$6$`/`$5$`/`$apr1$`/`$1$`, bcrypt), `forbidden`, реестр плагинов и динамические опции |
-| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/atx*`, `/auth/*`, `/info`, `/streamer*`, `AuthManager`, stream-контроллер, broadcast `hid`/`atx`/`info`/`streamer`/`clients`, poll состояния |
+| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/atx*`, `/msd*`, `/auth/*`, `/info`, `/streamer*`, `AuthManager`, stream-контроллер, broadcast `hid`/`atx`/`msd`/`info`/`streamer`/`clients`, poll состояния |
 | `internal/apps/kvmd/info` | `InfoManager` и субменеджеры `system`, `auth`, `meta`, `extras`, `health`, `uptime`, `node`, `fan`; legacy-агрегация `hw` |
 | `internal/apps/kvmd/streamer` | `Params`, `Runner` и ядро `Streamer`: параметры/лимиты/features, запуск и супервизия `ustreamer`, `/state`, snapshot/preview, `TriggerState`/`PollState` |
 | `internal/apps/kvmd/testdata/golden` | golden-срез №1: эталоны Python (`http/*.json`, `ws/*.json`), capture-харнесс в Docker, `golden_test.go` (build tag `golden`) |
@@ -63,6 +65,26 @@ WebSocket:
 (`device`, пины LED/switch, `click_delay`, `long_click_delay`), поэтому
 `kvmd -m`/`kvmd -M` корректно разрешают и дампят такой конфиг, но запуск
 демона с `kvmd.atx.type: gpio` завершается ошибкой «not implemented».
+
+### MSD
+
+Реализован интерфейс `internal/plugins/msd` (включая reader/writer-абстракции) и API:
+
+- `GET /msd` — состояние `enabled`/`online`/`busy`/`storage`/`drive`;
+- `POST /msd/set_params` (`image`, `guess`, `cdrom`, `rw`, remote URL),
+  `set_connected`, `remove`, `reset`;
+- `GET /msd/read`, `POST /msd/write`, `POST /msd/write_remote`;
+- ошибки: `MsdDisabledError` → 400, `MsdIsBusyError` → 409 (через
+  `ErrorName()`/`StatusCode()` в общем конверте).
+
+В рантайме доступен только тип `disabled`: состояние выключено, все операции
+отклоняются с `MSD is disabled`. При подключении WS клиент получает событие
+`msd`, изменения рассылаются из общего поллера.
+
+Тип `otg` пока не реализован: для него объявлена опция `remount_cmd`, поэтому
+`kvmd -m`/`kvmd -M` корректно разрешают и дампят такой конфиг, но запуск
+демона с `kvmd.msd.type: otg` завершается ошибкой «not implemented».
+Стриминг образов появится вместе с `otg`.
 
 ### Auth
 
@@ -122,7 +144,8 @@ HTTP/WS-обвязка:
 ### Golden-тесты
 
 Срез №1 покрывает реализованные подсистемы (HID, auth, info, streamer, ATX
-`disabled`) без железа. Канон снимается с Python `kvmd` в лёгком Docker-образе
+`disabled`, MSD `disabled`) без железа. Канон снимается с Python `kvmd` в
+лёгком Docker-образе
 (`testdata/golden/capture/Dockerfile`) с детерминированным конфигом и
 fake-`/proc`/`/sys`; Go-тест запускает демон с тем же конфигом и сравнивает
 ответы после нормализации волатильных полей. Подробности и список найденных
@@ -140,15 +163,17 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 
 - `internal/fsnotify` — обёртка над `fsnotify` (аналог `inotify.py`).
 - `patch_raw` — legacy-миграции конфига (`wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`).
-- `patch_dynamic` для `msd`/`gpio` (сейчас `hid`, `atx` и `auth`).
+- `patch_dynamic` для `gpio` (сейчас `hid`, `atx`, `msd` и `auth`).
 - Применение hint'ов (`HEX`/`OCT`) и `INLINED_ITEMS` при дампе YAML.
 - Точный nginx-совместимый формат access-log.
 - Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime` (сейчас `htpasswd` и
   `forbidden`).
-- Фаза 1: остальные HTTP/WS-API KVM (`/msd*`, `/gpio*`, `/switch*` и т.д.;
-  `/atx*` уже реализован для типа `disabled`).
+- Фаза 1: остальные HTTP/WS-API KVM (`/gpio*`, `/switch*` и т.д.;
+  `/atx*` и `/msd*` уже реализованы для типа `disabled`).
 - ATX-бэкенд `gpio` — реальные GPIO-реле (libgpiod/aiogp, `AioExclusiveRegion`)
   и код 409 в рантайме (сейчас 409 покрыт unit-тестом API).
+- MSD-бэкенд `otg` — реальное хранилище/стриминг образов и NBD (сейчас 409 для
+  `MsdIsBusyError` покрыт unit-тестом API).
 - `info/fan` — реальный клиент `kvmd-fan.sock` (сейчас `monitored=false`, `state=null`).
 - HID-бэкенды `serial`/`_mcu`, `otg`, `bt`, `spi` (в рантайме пока не реализованы).
 
