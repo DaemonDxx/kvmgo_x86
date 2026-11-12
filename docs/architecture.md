@@ -146,15 +146,20 @@ POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
 - VeNCrypt 0.2: версия, список внутренних auth types и выбор клиента.
   При выключенной авторизации kvmd внутри VeNCrypt доступен только
   `VeNCrypt/None`; при включённой — `Plain` и, если настроен файл паролей,
-  `VNCAuth`. Внешние TLS-типы появятся в B3.
+  `VNCAuth`. TLS-варианты предлагаются только при загруженном X.509-сертификате.
+- TLS: `crypto/tls` поверх уже принятого `net.Conn` после VeNCrypt TLS Ack,
+  `MinVersion=TLS1.2`, deadline из `vnc.server.tls.timeout`. Поддерживаются
+  `X509Plain`/`X509VNCAuth`/`X509None`; `TLSPlain`/`TLSVNCAuth`/`TLSNone`
+  используют тот же сертификат, потому что anonymous TLS не поддерживается
+  (отличие от Python документируется в логе). `vnc.server.tls.ciphers`
+  переводится из OpenSSL-имён в `tls.Config.CipherSuites`, группы
+  `ALL`/`DEFAULT`/`HIGH` оставляют Go defaults.
 - При выключенной авторизации kvmd предлагается `None`; при включённой —
   только `VNCAuth`/`VeNCrypt` (если задан файл паролей или разрешён Plain).
   Для RFB 3.3 None не сопровождается `SecurityResult` — это осознанное отличие
   от Python-сервера, соответствующее спецификации.
-- Этапы B1–B2 отвечают на запрос кадра одним чёрным Raw-прямоугольником;
+- Этапы B1–B3 отвечают на запрос кадра одним чёрным Raw-прямоугольником;
   реальные кадры ustreamer и HID-события подключаются на следующих этапах.
-  TLS/X509-варианты VeNCrypt будут добавлены в B3 с `crypto/tls` поверх уже
-  принятого соединения.
 
 ## 5. Конкурентность
 

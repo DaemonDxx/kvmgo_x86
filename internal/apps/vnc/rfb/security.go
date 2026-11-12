@@ -36,6 +36,7 @@ type SecurityOptions struct {
 	VNCAuth     VNCAuthFunc
 	VeNCrypt    bool
 	UserPass    UserPassFunc
+	TLS         *TLSOptions
 	Rand        io.Reader
 }
 

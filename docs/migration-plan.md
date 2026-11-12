@@ -118,7 +118,10 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
     чёрный Raw-кадр в ответ на `FramebufferUpdateRequest`.
   - [x] B2: VeNCrypt 0.2, `VeNCrypt/None`, `VeNCrypt/Plain` (через kvmd auth) и
     `VeNCrypt/VNCAuth` (DES-challenge).
-  - [ ] B3: TLS (`X509*`), затем реальный HID/видео-прокси, кодировки и рендер.
+  - [x] B3: TLS/X509-варианты VeNCrypt, self-signed сертификаты, mapping
+    `vnc.server.tls.ciphers` и timeout TLS handshake. `TLS*` работают как
+    сертификатные; anonymous TLS не поддерживается.
+  - [ ] Далее: реальный HID/видео-прокси, кодировки и рендер.
 - [ ] `internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL).
 - [x] `internal/apps/media` — memsink + HTTP/WS (`kvmd media`/`kvmd-media`).
 - [x] ~~`internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd)~~ — **вне scope** (нужен только для MSD `otg`).

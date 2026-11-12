@@ -73,13 +73,31 @@ func kvmdTestConfig(kvmdSock string, authDisabled bool) map[string]any {
 
 func testConfig(t *testing.T, kvmdSock string, authDisabled, vncAuthEnabled, vencryptEnabled bool, vncPassFile string) *config.Section {
 	t.Helper()
+	return testConfigWithTLS(t, kvmdSock, authDisabled, vncAuthEnabled, vencryptEnabled, vncPassFile, "", "")
+}
+
+func testConfigWithTLS(
+	t *testing.T,
+	kvmdSock string,
+	authDisabled, vncAuthEnabled, vencryptEnabled bool,
+	vncPassFile, certPath, keyPath string,
+) *config.Section {
+	t.Helper()
 	main := kvmdTestConfig(kvmdSock, authDisabled)
 	vncauth := map[string]any{"enabled": vncAuthEnabled}
 	if vncPassFile != "" {
 		vncauth["file"] = vncPassFile
 	}
+	server := map[string]any{"host": "127.0.0.1", "port": 5900}
+	if certPath != "" {
+		server["tls"] = map[string]any{
+			"ciphers": "ALL:@SECLEVEL=0",
+			"timeout": 5.0,
+			"x509":    map[string]any{"cert": certPath, "key": keyPath},
+		}
+	}
 	main["vnc"] = map[string]any{
-		"server": map[string]any{"host": "127.0.0.1", "port": 5900},
+		"server": server,
 		"auth": map[string]any{
 			"vncauth":  vncauth,
 			"vencrypt": map[string]any{"enabled": vencryptEnabled},

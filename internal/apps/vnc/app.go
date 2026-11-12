@@ -4,6 +4,7 @@ package vnc
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net"
@@ -36,6 +37,7 @@ type Config struct {
 	VNCAuthEnabled  bool
 	VNCAuthFile     string
 	VeNCryptEnabled bool
+	TLS             *rfb.TLSOptions
 }
 
 // App is the VNC daemon.
@@ -81,6 +83,36 @@ func New(cfg *config.Section, logger *slog.Logger) (*App, error) {
 		}
 		if vencryptCfg := authCfg.Section("vencrypt"); vencryptCfg != nil {
 			appConfig.VeNCryptEnabled = vencryptCfg.Bool("enabled")
+		}
+	}
+
+	if tlsCfg := serverCfg.Section("tls"); tlsCfg != nil {
+		certPath, keyPath := "", ""
+		if x509Cfg := tlsCfg.Section("x509"); x509Cfg != nil {
+			certPath = x509Cfg.String("cert")
+			keyPath = x509Cfg.String("key")
+		}
+		if certPath != "" {
+			if keyPath == "" {
+				keyPath = certPath
+			}
+			certificate, err := tls.LoadX509KeyPair(certPath, keyPath)
+			if err != nil {
+				logger.Warn("TLS is disabled: can't load certificate", "err", err)
+			} else {
+				suites, unknown := rfb.ParseCipherSuites(tlsCfg.String("ciphers"))
+				for _, token := range unknown {
+					logger.Warn("ignoring unknown TLS cipher", "cipher", token)
+				}
+				appConfig.TLS = &rfb.TLSOptions{
+					Certificate:  certificate,
+					CipherSuites: suites,
+					Timeout:      time.Duration(tlsCfg.Float("timeout") * float64(time.Second)),
+				}
+				if appConfig.VeNCryptEnabled {
+					logger.Warn("VeNCrypt TLS* variants use the X.509 certificate; anonymous TLS is not supported")
+				}
+			}
 		}
 	}
 

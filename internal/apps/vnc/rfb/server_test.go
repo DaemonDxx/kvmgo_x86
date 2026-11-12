@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"testing"
+	"time"
 )
 
 // scriptedConn reads a preloaded client script and captures server output.
@@ -22,6 +24,21 @@ func newScriptedConn(input []byte) *scriptedConn {
 
 func (c *scriptedConn) Read(buf []byte) (int, error)  { return c.reader.Read(buf) }
 func (c *scriptedConn) Write(buf []byte) (int, error) { return c.output.Write(buf) }
+func (c *scriptedConn) Close() error                  { return nil }
+func (c *scriptedConn) LocalAddr() net.Addr           { return scriptedAddr("local") }
+func (c *scriptedConn) RemoteAddr() net.Addr          { return scriptedAddr("remote") }
+func (c *scriptedConn) SetDeadline(time.Time) error   { return nil }
+func (c *scriptedConn) SetReadDeadline(time.Time) error {
+	return nil
+}
+func (c *scriptedConn) SetWriteDeadline(time.Time) error {
+	return nil
+}
+
+type scriptedAddr string
+
+func (a scriptedAddr) Network() string { return "scripted" }
+func (a scriptedAddr) String() string  { return string(a) }
 
 func testSecurity() SecurityOptions {
 	return SecurityOptions{NoneAllowed: true}

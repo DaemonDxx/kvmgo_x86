@@ -36,6 +36,7 @@ func (a *App) handleClient(ctx context.Context, conn *net.TCPConn) error {
 	security := rfb.SecurityOptions{
 		NoneAllowed: noneAllowed,
 		VeNCrypt:    a.config.VeNCryptEnabled,
+		TLS:         a.config.TLS,
 	}
 	if !noneAllowed {
 		security.UserPass = func(user, passwd string) (bool, error) {

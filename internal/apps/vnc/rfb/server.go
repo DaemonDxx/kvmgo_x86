@@ -25,7 +25,7 @@ type Options struct {
 
 // Server implements the RFB protocol on top of a single connection.
 type Server struct {
-	rw   io.ReadWriter
+	rw   net.Conn
 	opts Options
 
 	version     Version
@@ -34,7 +34,7 @@ type Server struct {
 }
 
 // NewServer builds an RFB server for one connection.
-func NewServer(rw io.ReadWriter, opts Options) *Server {
+func NewServer(rw net.Conn, opts Options) *Server {
 	if opts.Width == 0 {
 		opts.Width = defaultWidth
 	}
@@ -130,9 +130,12 @@ func (s *Server) Handshake(ctx context.Context) error {
 			return ErrAuthFailed
 		}
 	case SecurityVeNCrypt:
-		allow, err := vencryptHandshake(s.rw, version, s.opts.Security)
+		allow, upgraded, err := vencryptHandshake(ctx, s.rw, version, s.opts.Security)
 		if err != nil {
 			return err
+		}
+		if upgraded != nil {
+			s.rw = upgraded
 		}
 		if !allow {
 			return ErrAuthFailed

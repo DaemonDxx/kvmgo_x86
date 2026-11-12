@@ -7,8 +7,8 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 MSD-подсистемы (тип `disabled`; `otg` — только опции конфига), **Фазы 2** и
 начала **Фазы 3** (dispatcher подкоманд и утилиты `htpasswd`/`totp`/`override`,
 общая клиентская база `kvmdclient`/`ustreamer`, keymap/symmap, TCP-утилиты,
-media-демон с memsink и VNC-демон, этапы B1–B2: RFB handshake,
-None/VNCAuth и VeNCrypt без TLS).
+media-демон с memsink и VNC-демон, этапы B1–B3: RFB handshake,
+None/VNCAuth, VeNCrypt и TLS/X509).
 
 ## Что уже реализовано
 
@@ -28,8 +28,8 @@ None/VNCAuth и VeNCrypt без TLS).
 | `internal/ustreamer` | HTTP-клиент ustreamer: `/state`, `/snapshot`, `/stream` (`multipart/x-mixed-replace` JPEG), `TempError`/`PermError`, константы форматов |
 | `internal/ustreamer/memsink` | клиент `us_memsink_shared_s` (version 11): точный layout, `shm_open`/`mmap`/`flock`, `WaitFrame`, `wants.key`, `drop_same_frames`, x87/binary128 `long double` |
 | `internal/apps/media` | `kvmd-media`: HTTP `GET /`, WS `/ws` в pure/обычном режиме, fanout кадров из memsink, очередь 32 кадра и запрос keyframe |
-| `internal/apps/vnc` | `kvmd-vnc` (этапы B1–B2): TCP-сервер, None/VNCAuth, VeNCrypt без TLS, RFB 3.3/3.5/3.7/3.8, ServerInit, минимальный main loop с чёрным Raw-кадром |
-| `internal/apps/vnc/rfb` | протокол RFB: версии, security types, VeNCrypt (None/Plain/VNCAuth), ServerInit/pixel format, разбор сообщений клиента, Raw-обновление |
+| `internal/apps/vnc` | `kvmd-vnc` (этапы B1–B3): TCP-сервер, None/VNCAuth, VeNCrypt и TLS/X509, RFB 3.3/3.5/3.7/3.8, ServerInit, минимальный main loop с чёрным Raw-кадром |
+| `internal/apps/vnc/rfb` | протокол RFB: версии, security types, VeNCrypt (None/Plain/VNCAuth + X509/TLS), ServerInit/pixel format, разбор сообщений клиента, Raw-обновление |
 | `internal/network` | `GetListenHost`, TCP-сервер с graceful shutdown, лимитом клиентов, `TCP_NODELAY`/keepalive |
 | `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, `AT1_TO_EVDEV`, `X11_TO_AT1`, `KeysymNames`, модификаторы, парсер keymap-файлов и `Symmap`, `TextToKeyEvents` |
 | `internal/mouse` | диапазоны, кнопки, нормализация |
@@ -251,7 +251,7 @@ kvmd-media --run          # или kvmd media --run
 
 ### VNC
 
-Реализован `internal/apps/vnc` + подкоманда `kvmd vnc`/`kvmd-vnc` (этапы B1–B2):
+Реализован `internal/apps/vnc` + подкоманда `kvmd vnc`/`kvmd-vnc` (этапы B1–B3):
 
 - TCP-сервер из `internal/network`: `vnc.server.host/port/max_clients/no_delay`
   и keepalive (`idle`/`interval`/`count` через `SetKeepAliveConfig`);
@@ -267,6 +267,16 @@ kvmd-media --run          # или kvmd media --run
     - `VeNCrypt/None` — при выключенной авторизации kvmd;
     - `VeNCrypt/Plain` — user/password через `kvmdclient.Auth.Check`;
     - `VeNCrypt/VNCAuth` — DES-challenge по файлу VNCAuth;
+    - `X509Plain`/`X509VNCAuth`/`X509None` — TLS с сертификатом из
+      `vnc.server.tls.x509.{cert,key}`, `MinVersion=TLS1.2`;
+    - `TLSPlain`/`TLSVNCAuth`/`TLSNone` — также работают с этим же
+      сертификатом (anonymous TLS не поддерживается — осознанное ограничение,
+      в лог пишется предупреждение о девиации от Python);
+    - если сертификат не задан или не читается, TLS-варианты не предлагаются;
+- `vnc.server.tls.ciphers`: `ALL`/`DEFAULT`/`HIGH` → Go defaults, явные
+  OpenSSL-имена маппятся в `tls.Config.CipherSuites`, незнакомые токены
+  логируются и игнорируются; `vnc.server.tls.timeout` ставит deadline на TLS
+  handshake;
 - матрица типов как в Python: при выключенной авторизации kvmd предлагаются
   только None-варианты (`None`, `VeNCrypt/None`), при включённой — `VNCAuth`
   и/или `VeNCrypt/Plain`/`VeNCrypt/VNCAuth`;
@@ -278,12 +288,15 @@ kvmd-media --run          # или kvmd media --run
   чёрный Raw-прямоугольник в запрошенном размере (пока без видео/рендера).
 
 Тесты: unit RFB (версии 3.3/3.5/3.7/3.8, security types, VeNCrypt 0.2,
-ServerInit, Raw), DES golden-вектор, разбор сообщений и интеграционные тесты с
-fake kvmd Unix-сокетом (None/VNCAuth, VeNCrypt None/Plain/VNCAuth, отказы,
-3.3, чёрный кадр).
+разбор OpenSSL cipher list, ServerInit, Raw), DES golden-вектор, разбор
+сообщений и интеграционные тесты с fake kvmd Unix-сокетом (None/VNCAuth,
+VeNCrypt None/Plain/VNCAuth, X509Plain/X509VNCAuth/X509None, TLSPlain,
+отказы, 3.3, чёрный кадр). Для TLS используется самоподписанный сертификат
+и Go TLS-клиент.
 
-Ограничения этапа: TLS (`vnc.server.tls.*`) ещё не реализован; HID/клавиатура/
-мышь и реальный видеопоток появятся на следующих этапах.
+Ограничения этапа: anonymous TLS не поддерживается (`TLS*` используют
+X.509-сертификат); HID/клавиатура/мышь и реальный видеопоток появятся на
+следующих этапах.
 
 ### Логи
 
@@ -364,8 +377,7 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/apps/ipmi` — RMCP/RMCP+.
-- `internal/apps/vnc` — этап B3 (TLS) и реальный прокси HID/видео
-  (этапы B1–B2 уже реализованы).
+- `internal/apps/vnc` — реальный прокси HID/видео (этапы B1–B3 уже реализованы).
 - `oled`, `watchdog`, `localhid`.
 - `edidconf`, `ngxmkconf`, `swapfiles`.
 
