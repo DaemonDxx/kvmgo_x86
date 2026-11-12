@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pikvm/pikvmgo/internal/config"
+	atxregistry "github.com/pikvm/pikvmgo/internal/plugins/atx/registry"
 	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
 	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
 )
@@ -15,6 +16,8 @@ func testProvider(section, name string) (config.Scheme, error) {
 		return authregistry.Options(section, name)
 	case "hid":
 		return hidregistry.Options(section, name)
+	case "atx":
+		return atxregistry.Options(section, name)
 	default:
 		return nil, &unknownPluginError{section: section, name: name}
 	}
@@ -162,6 +165,65 @@ func TestPatchDynamicUsesOverrideType(t *testing.T) {
 	}
 	if got := hid.String("device"); got != "/dev/kvmd-hid" {
 		t.Fatalf("device = %q", got)
+	}
+}
+
+func TestPatchDynamicATXOptions(t *testing.T) {
+	main := map[string]any{
+		"kvmd": map[string]any{
+			"hid": map[string]any{"type": "ch9329"},
+			"atx": map[string]any{"type": "gpio"},
+			"msd": map[string]any{"type": "disabled"},
+		},
+	}
+	scheme := config.MakeScheme()
+
+	changed, err := config.PatchDynamic(main, nil, scheme, testProvider)
+	if err != nil {
+		t.Fatalf("PatchDynamic() error: %v", err)
+	}
+	if !changed {
+		t.Fatal("PatchDynamic() must report a scheme change")
+	}
+
+	cfg, err := config.Make(main, nil, scheme)
+	if err != nil {
+		t.Fatalf("Make() error: %v", err)
+	}
+	atx := cfg.Section("kvmd").Section("atx")
+	if got := atx.String("device"); got != "/dev/kvmd-gpio" {
+		t.Fatalf("device = %q", got)
+	}
+	if got := atx.Int("power_led_pin"); got != 24 {
+		t.Fatalf("power_led_pin = %d", got)
+	}
+	if got := atx.Int("reset_switch_pin"); got != 27 {
+		t.Fatalf("reset_switch_pin = %d", got)
+	}
+	if got := atx.Float("long_click_delay"); got != 5.5 {
+		t.Fatalf("long_click_delay = %v", got)
+	}
+}
+
+func TestPatchDynamicATXDisabledHasNoExtraOptions(t *testing.T) {
+	main := map[string]any{
+		"kvmd": map[string]any{
+			"hid": map[string]any{"type": "ch9329"},
+			"atx": map[string]any{"type": "disabled"},
+			"msd": map[string]any{"type": "disabled"},
+		},
+	}
+	scheme := config.MakeScheme()
+	if _, err := config.PatchDynamic(main, nil, scheme, testProvider); err != nil {
+		t.Fatalf("PatchDynamic() error: %v", err)
+	}
+	cfg, err := config.Make(main, nil, scheme)
+	if err != nil {
+		t.Fatalf("Make() error: %v", err)
+	}
+	atx := cfg.Section("kvmd").Section("atx")
+	if atx.Has("device") {
+		t.Fatal("disabled ATX backend must not add gpio options")
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/pikvm/pikvmgo/internal/apps/kvmd"
 	"github.com/pikvm/pikvmgo/internal/config"
 	"github.com/pikvm/pikvmgo/internal/logging"
+	atxregistry "github.com/pikvm/pikvmgo/internal/plugins/atx/registry"
 	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
 	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
 )
@@ -95,6 +96,8 @@ func pluginOptions(section, name string) (config.Scheme, error) {
 		return authregistry.Options(section, name)
 	case "hid":
 		return hidregistry.Options(section, name)
+	case "atx":
+		return atxregistry.Options(section, name)
 	default:
 		return nil, fmt.Errorf("Unknown plugin '%s/%s'", section, name)
 	}

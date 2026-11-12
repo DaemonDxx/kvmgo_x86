@@ -16,6 +16,8 @@ import (
 	"github.com/pikvm/pikvmgo/internal/apps/kvmd/streamer"
 	"github.com/pikvm/pikvmgo/internal/config"
 	"github.com/pikvm/pikvmgo/internal/htserver"
+	"github.com/pikvm/pikvmgo/internal/plugins/atx"
+	atxregistry "github.com/pikvm/pikvmgo/internal/plugins/atx/registry"
 	"github.com/pikvm/pikvmgo/internal/plugins/hid"
 	"github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
 	"github.com/pikvm/pikvmgo/internal/version"
@@ -29,6 +31,7 @@ type App struct {
 	auth       *AuthManager
 	info       *info.InfoManager
 	hid        hid.BaseHid
+	atx        atx.BaseAtx
 	streamer   *streamer.Streamer
 	keymapPath string
 
@@ -54,6 +57,18 @@ func NewWithHid(cfg *config.Section, logger *slog.Logger, h hid.BaseHid) (*App, 
 // NewWithStreamer constructs the daemon with an injected streamer (used by
 // tests). When st is nil, the streamer is built from the configuration.
 func NewWithStreamer(cfg *config.Section, logger *slog.Logger, h hid.BaseHid, st *streamer.Streamer) (*App, error) {
+	return NewWithAtx(cfg, logger, h, st, nil)
+}
+
+// NewWithAtx constructs the daemon with an injected ATX backend (used by
+// tests). When ax is nil, the backend is selected from kvmd.atx.type.
+func NewWithAtx(
+	cfg *config.Section,
+	logger *slog.Logger,
+	h hid.BaseHid,
+	st *streamer.Streamer,
+	ax atx.BaseAtx,
+) (*App, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -66,6 +81,13 @@ func NewWithStreamer(cfg *config.Section, logger *slog.Logger, h hid.BaseHid, st
 	if h == nil {
 		var err error
 		h, err = registry.New(hidCfg, logger)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if ax == nil {
+		var err error
+		ax, err = atxregistry.New(kvmdCfg.Section("atx"), logger)
 		if err != nil {
 			return nil, err
 		}
@@ -98,6 +120,7 @@ func NewWithStreamer(cfg *config.Section, logger *slog.Logger, h hid.BaseHid, st
 		auth:              auth,
 		info:              info.New(cfg),
 		hid:               h,
+		atx:               ax,
 		streamer:          st,
 		keymapPath:        keymapPath,
 		streamForever:     streamForever,
@@ -106,6 +129,7 @@ func NewWithStreamer(cfg *config.Section, logger *slog.Logger, h hid.BaseHid, st
 	}
 	app.registerWebSocket()
 	app.registerHIDAPI()
+	app.registerATXAPI()
 	app.registerAuthAPI()
 	app.registerInfoAPI()
 	app.registerStreamerAPI()
@@ -148,6 +172,7 @@ func (a *App) registerWebSocket() {
 				return err
 			}
 			a.info.TriggerState()
+			a.atx.TriggerState()
 			a.streamer.TriggerState()
 			a.streamerNotifier.Notify()
 			return nil
@@ -173,6 +198,10 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	defer a.hid.Cleanup()
+	if err := a.atx.Start(ctx); err != nil {
+		return err
+	}
+	defer a.atx.Cleanup()
 
 	streamCtx, streamCancel := context.WithCancel(ctx)
 	streamDone := make(chan struct{})
@@ -195,6 +224,13 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		for state := range states {
 			a.srv.Broadcast("hid", state)
+		}
+	}()
+
+	atxStates := a.atx.PollState(ctx)
+	go func() {
+		for state := range atxStates {
+			a.srv.Broadcast("atx", state)
 		}
 	}()
 

@@ -9,8 +9,8 @@ import "fmt"
 type PluginOptionsProvider func(section, name string) (Scheme, error)
 
 // PatchDynamic mixes plugin options into a fixed config scheme according to
-// kvmd.hid.type and kvmd.auth.{internal,external}.type. This is the
-// corresponding part of Python's patch_dynamic.
+// kvmd.hid.type, kvmd.atx.type and kvmd.auth.{internal,external}.type. This is
+// the corresponding part of Python's patch_dynamic.
 //
 // It returns true when the scheme was modified and therefore must be resolved
 // with Make once more, matching the two-pass behaviour of the Python code.
@@ -52,6 +52,27 @@ func PatchDynamic(
 		}
 		for key, value := range options {
 			hidScheme[key] = value
+		}
+		changed = true
+	}
+
+	// ATX: kvmd.atx.type selects the plugin option set.
+	atxScheme, ok := kvmdScheme["atx"].(Scheme)
+	if !ok {
+		return false, fmt.Errorf("incorrect scheme definition for key %q", "kvmd.atx")
+	}
+	atxRaw, _ := kvmdRaw["atx"].(map[string]any)
+	atxType, _ := atxRaw["type"].(string)
+	if atxType != "" {
+		if provider == nil {
+			return false, fmt.Errorf("no plugin options provider for %q", atxType)
+		}
+		options, err := provider("atx", atxType)
+		if err != nil {
+			return false, err
+		}
+		for key, value := range options {
+			atxScheme[key] = value
 		}
 		changed = true
 	}
