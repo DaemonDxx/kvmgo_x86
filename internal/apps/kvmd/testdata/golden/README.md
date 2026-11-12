@@ -33,6 +33,12 @@ WebSocket (`ws/base.json`) — события при подключении (`lo
 статусов проверяется unit-тестами `internal/apps/kvmd/atxapi_test.go` и
 `msdapi_test.go` через `StatusCode()`.
 
+`GET /log` в golden не покрывается: в capture-контейнере нет работающего
+journald (импорт `systemd.journal` закрыт заглушкой), а на macOS его нет тем
+более. Потоковый формат, разбор JSON, аргументы `journalctl` (seek/follow) и
+ошибки `LogReaderDisabledError`/`LogReaderError` проверяются unit-тестами
+`logreader_test.go` и `logapi_test.go`.
+
 ## Запуск
 
 ```bash

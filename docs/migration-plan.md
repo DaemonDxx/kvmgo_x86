@@ -89,10 +89,13 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 - [ ] ~~`internal/plugins/msd` — OTG (build-tag) / `disabled` (x86 по умолчанию)~~ — **вне scope** (остаётся `disabled`).
 - [ ] ~~`internal/plugins/ugpio` — все 20+ драйверов~~ — **вне scope** (подсистема `/gpio*` не требуется).
 - [ ] `internal/apps/kvmd`:
-  - [ ] `logreader`, `alerts`, `snapshoter`; (`switch` — вне scope, см. ниже);
+  - [x] `snapshoter` — периодические снапшоты `kvmd.snapshot` (idle/live-интервалы,
+    wakeup через HID, ретраи, удержание `ustreamer` во время снапшота);
+  - [x] `logreader` (через `journalctl`); [ ] ~~`alerts`~~ — **вне scope**
+    (донат-баннер, зависит от `kvmd-pst`); (`switch` — вне scope, см. ниже);
   - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`); развёрнутый клиент `kvmd-fan.sock` — **вне scope** (`monitored=false`);
-  - [ ] `api/export` (Prometheus metrics);
-  - [ ] `api/redfish` (root/atx/msd).
+  - [x] `api/export` (Prometheus metrics; без gpio-метрик);
+  - [ ] ~~`api/redfish` (root/atx/msd)~~ — **вне scope**.
 - [ ] ~~Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime`~~ — **вне scope** (`forbidden` уже есть).
 - [ ] Раздел `/streamer/ocr` и `kvmd.ocr` — **исключены** (ADR-006).
 
@@ -160,6 +163,10 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 - **Сопутствующие OTG-демоны** `otg`, `otgnet`, `otgmsd`, `otgconf` — не
   требуются (все OTG-бэкенды вне scope).
 - **`info/fan`** — развёрнутый клиент `kvmd-fan.sock`; остаётся `monitored=false`.
+- **`alerts`** — донат-баннер (`GET /alerts`, `POST /alerts/ack`, WS `alerts`);
+  зависит от `kvmd-pst` и в проекте не нужен.
+- **`api/redfish`** (`/redfish/v1`, root/atx/msd) — DMTF Redfish-интеграция не
+  требуется.
 - **Внешние auth-бэкенды** `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
   `htpasswd` и `forbidden`.
 

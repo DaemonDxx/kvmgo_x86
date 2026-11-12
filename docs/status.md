@@ -2,9 +2,9 @@
 
 Актуально на момент завершения **Фазы 0**, HID-части и auth-слоя **Фазы 1**,
 info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
-(`Params`, `Runner`, `Streamer`, HTTP API и stream-контроллер), ATX-подсистемы
-(тип `disabled`; `gpio` — только опции конфига) и MSD-подсистемы (тип `disabled`;
-`otg` — только опции конфига).
+(`Params`, `Runner`, `Streamer`, HTTP API и stream-контроллер), снапшотера
+(`kvmd.snapshot`), ATX-подсистемы (тип `disabled`; `gpio` — только опции конфига)
+и MSD-подсистемы (тип `disabled`; `otg` — только опции конфига).
 
 ## Что уже реализовано
 
@@ -24,7 +24,7 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 | `internal/plugins/atx` | интерфейс `BaseAtx`, ошибки `AtxDisabledError` (400) и `AtxIsBusyError` (409), заглушка `disabled`, опции `gpio`, реестр плагинов |
 | `internal/plugins/msd` | интерфейс `BaseMsd`, reader/writer-абстракции, ошибки `MsdDisabledError` (400) и `MsdIsBusyError` (409), заглушка `disabled`, опции `otg`, реестр плагинов |
 | `internal/plugins/auth` | `BaseAuthService`, `htpasswd` (SSHA-512/256, `$6$`/`$5$`/`$apr1$`/`$1$`, bcrypt), `forbidden`, реестр плагинов и динамические опции |
-| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/atx*`, `/msd*`, `/auth/*`, `/info`, `/streamer*`, `AuthManager`, stream-контроллер, broadcast `hid`/`atx`/`msd`/`info`/`streamer`/`clients`, poll состояния |
+| `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/atx*`, `/msd*`, `/auth/*`, `/info`, `/streamer*`, `GET /log` (journalctl), `GET /export/prometheus/metrics`, `AuthManager`, stream-контроллер, периодический снапшотер, broadcast `hid`/`atx`/`msd`/`info`/`streamer`/`clients`, poll состояния |
 | `internal/apps/kvmd/info` | `InfoManager` и субменеджеры `system`, `auth`, `meta`, `extras`, `health`, `uptime`, `node`, `fan`; legacy-агрегация `hw` |
 | `internal/apps/kvmd/streamer` | `Params`, `Runner` и ядро `Streamer`: параметры/лимиты/features, запуск и супервизия `ustreamer`, `/state`, snapshot/preview, `TriggerState`/`PollState` |
 | `internal/apps/kvmd/testdata/golden` | golden-срез №1: эталоны Python (`http/*.json`, `ws/*.json`), capture-харнесс в Docker, `golden_test.go` (build tag `golden`) |
@@ -138,9 +138,48 @@ HTTP/WS-обвязка:
 - snapshot поддерживает `save`, `load`, `allow_offline`, `preview`,
   `preview_max_width`, `preview_max_height`, `preview_quality`;
 - WS-события `streamer` и `clients` (`{"count": N}`);
-- stream-контроллер запускает `ustreamer` при наличии WS-клиентов с `stream=1`
-  или `kvmd.streamer.forever`, останавливает после ухода клиентов, применяет
-  `set_params` и делает рестарт по `/streamer/reset`.
+- stream-контроллер запускает `ustreamer` при наличии WS-клиентов с `stream=1`,
+  `kvmd.streamer.forever` или во время периодического снапшота, останавливает
+  после ухода клиентов, применяет `set_params` и делает рестарт по
+  `/streamer/reset`.
+
+### Snapshoter
+
+Реализован `internal/apps/kvmd/snapshoter.go` — периодические снапшоты, аналог
+`kvmd/apps/kvmd/snapshoter.py`:
+
+- интервалы `kvmd.snapshot.idle_interval`/`live_interval` (если задан один,
+  второй наследует его значение; оба `0` отключают задачу);
+- для idle-снапшота выполняется wakeup: клавиша `wakeup_key` (через
+  `WEB_TO_EVDEV`), движение мыши `wakeup_move` и ожидание `online_delay`;
+- `TakeSnapshot(save=true, load=false, allow_offline=false)` с ретраями
+  (`retries`/`retries_delay`); offline и ошибки соединения ретраятся одинаково;
+- флаг `Snapshoting()` удерживает `ustreamer` в stream-контроллере, пока
+  снапшот в полёте;
+- собственного HTTP/WS API нет.
+
+### Логи
+
+Реализован `internal/apps/kvmd/logreader.go` + `logapi.go`:
+
+- `GET /log?seek=<сек>&follow=0|1` — потоковый `text/plain` с записями
+  `[YYYY-mm-dd HH:MM:SS unit] --- message`;
+- источник — `journalctl --output=json --priority=debug --boot --unit 'kvmd*'`;
+  `seek` транслируется в `--since "<N> seconds ago"`, `follow` — в `--follow`;
+- при `kvmd.log_reader.enabled=false` эндпоинт отвечает `400`
+  `LogReaderDisabledError`;
+- golden не покрывает (в capture-контейнере нет journald), есть unit-тесты на
+  разбор JSON, аргументы и ошибки.
+
+### Prometheus metrics
+
+Реализован `GET /export/prometheus/metrics` (`exportapi.go`):
+
+- текстовый формат Prometheus: `# TYPE … gauge`, `name value`, пустая строка;
+- метрики ATX (`pikvm_atx_enabled`, `pikvm_atx_power`) и info
+  (`pikvm_hw_*`, `pikvm_fan_*`), рекурсивное разворачивание state;
+- gpio-метрики не отдаются (ugpio вне scope);
+- `kvmd.prometheus.auth.enabled=false` делает эндпоинт неаутентифицируемым.
 
 ### Golden-тесты
 
@@ -179,6 +218,10 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 - MSD `otg` — реальное OTG-хранилище, стриминг образов и NBD (нужен USB OTG
   device-режим, которого нет на x86); остаются тип `disabled` и опции конфига.
 - `info/fan` — развёрнутый клиент `kvmd-fan.sock`; остаётся `monitored=false`.
+- `alerts` — донат-баннер (`GET /alerts`, `POST /alerts/ack`, WS `alerts`);
+  зависит от `kvmd-pst` и в проекте не нужен.
+- `api/redfish` (`/redfish/v1`, root/atx/msd) — DMTF Redfish-интеграция не
+  требуется.
 - Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
   `htpasswd` и `forbidden`.
 
@@ -272,5 +315,3 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=
   интерполяция может отличаться.
 - `PollState` пока не устанавливает обработчик `SIGUSR2` (в Python он форсирует
   обновление `streamer`); триггеры `TriggerState`/`SetParams` работают.
-- Снапшотер (`kvmd.snapshot`) пока не подключён: периодических снапшотов нет,
-  `/streamer/snapshot` работает по запросу.
