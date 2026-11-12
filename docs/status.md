@@ -163,10 +163,6 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 ## Ещё не реализовано (следующие шаги)
 
 - Точный nginx-совместимый формат access-log.
-- MSD-бэкенд `otg` — реальное хранилище/стриминг образов и NBD (сейчас 409 для
-  `MsdIsBusyError` покрыт unit-тестом API).
-- `info/fan` — реальный клиент `kvmd-fan.sock` (сейчас `monitored=false`, `state=null`).
-- HID-бэкенды `otg`, `bt`, `spi` (в рантайме пока не реализованы).
 
 ## Вне scope
 
@@ -177,8 +173,12 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 - `/gpio*` (ugpio): `UserGpio` и все драйверы, а также `patch_dynamic` для
   `kvmd.gpio` — универсальная панель кнопок/индикаторов не нужна.
 - HID `serial` (`_mcu`) — запасной serial→HID-бэкенд не требуется.
+- HID `otg`/`bt`/`spi` — альтернативные HID-бэкенды не требуются.
 - ATX `gpio` — реальное реле питания (libgpiod/`AioExclusiveRegion`/`AioReader`);
   остаются тип `disabled` и опции конфига для дампа.
+- MSD `otg` — реальное OTG-хранилище, стриминг образов и NBD (нужен USB OTG
+  device-режим, которого нет на x86); остаются тип `disabled` и опции конфига.
+- `info/fan` — развёрнутый клиент `kvmd-fan.sock`; остаётся `monitored=false`.
 - Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
   `htpasswd` и `forbidden`.
 

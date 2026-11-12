@@ -50,11 +50,11 @@ ping (покрыто `internal/htserver/htserver_test.go`).
   - [x] `BaseHid` (интерфейс, состояние, джитглер, события);
   - [x] **`ch9329`** — протокол UART→USB-HID (см. [hid-protocol.md](hid-protocol.md));
   - [ ] ~~`serial` (`_mcu` протокол)~~ — **вне scope** (не требуется);
-  - [ ] `otg`/`bt`/`spi` — заглушки/за build-тегами (P2).
+  - [ ] ~~`otg`/`bt`/`spi` — заглушки/за build-тегами (P2)~~ — **вне scope**.
 - [x] `internal/plugins/atx` — интерфейс `BaseAtx`, тип `disabled`, опции `gpio`;
   [ ] ~~реальные GPIO-реле (libgpiod/aiogp, `AioExclusiveRegion`)~~ — **вне scope**.
 - [x] `internal/plugins/msd` — интерфейс `BaseMsd`, reader/writer-абстракции,
-  тип `disabled`, опции `otg`; [ ] реальное OTG-хранилище и стриминг образов.
+  тип `disabled`, опции `otg`; [ ] ~~реальное OTG-хранилище и стриминг образов~~ — **вне scope**.
 - [x] `internal/plugins/auth` — `htpasswd` (LDAP salted SHA, `$6$`/`$5$`/`$apr1$`) и `forbidden`;
   [ ] ~~внешние бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`~~ — **вне scope**.
 - [x] `internal/apps/kvmd` — каркас демона и HID-подсистема:
@@ -78,19 +78,19 @@ CH9329, видит состояние стрима и HID.
 stream-контроллер, WS `streamer`/`clients`), ATX-подсистема (тип `disabled`,
 `/atx*`, WS `atx`; `gpio` — только опции конфига) и MSD-подсистема (тип
 `disabled`, `/msd*`, WS `msd`; `otg` — только опции конфига) реализованы и
-покрыты unit/integration-тестами. Оставшиеся пункты Фазы 1 — MSD `otg` и HID
-`otg`/`bt`/`spi` — в текущий x86-срез не входят; остальное помечено как
-**вне scope**.
+покрыты unit/integration-тестами. Все остальные пункты Фазы 1 (MSD `otg`,
+HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) помечены
+как **вне scope**.
 
 ---
 
 ## Фаза 2 — Полный функционал kvmd (P1)
 
-- [ ] `internal/plugins/msd` — OTG (build-tag) / `disabled` (x86 по умолчанию).
+- [ ] ~~`internal/plugins/msd` — OTG (build-tag) / `disabled` (x86 по умолчанию)~~ — **вне scope** (остаётся `disabled`).
 - [ ] ~~`internal/plugins/ugpio` — все 20+ драйверов~~ — **вне scope** (подсистема `/gpio*` не требуется).
 - [ ] `internal/apps/kvmd`:
   - [ ] `logreader`, `alerts`, `snapshoter`; (`switch` — вне scope, см. ниже);
-  - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`);
+  - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`); развёрнутый клиент `kvmd-fan.sock` — **вне scope** (`monitored=false`);
   - [ ] `api/export` (Prometheus metrics);
   - [ ] `api/redfish` (root/atx/msd).
 - [ ] ~~Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime`~~ — **вне scope** (`forbidden` уже есть).
@@ -108,7 +108,8 @@ stream-контроллер, WS `streamer`/`clients`), ATX-подсистема 
 - [ ] `internal/apps/media` — memsink + HTTP/WS.
 - [ ] `internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd).
 - [ ] `internal/apps/pst` + `pstrun`.
-- [ ] `otg`, `otgnet`, `otgmsd`, `otgconf`, `oled`, `watchdog`, `janus`, `localhid`.
+- [ ] ~~`otg`, `otgnet`, `otgmsd`, `otgconf`~~ — **вне scope** (OTG-бэкенды не требуются);
+- [ ] `oled`, `watchdog`, `janus`, `localhid`.
 - [ ] Утилиты: `htpasswd`, `totp`, `edidconf`, `override`, `swctl`, `ngxmkconf`.
 - [ ] Helper'ы: `remount`, `swapfiles`.
 
@@ -151,8 +152,14 @@ stream-контроллер, WS `streamer`/`clients`), ATX-подсистема 
   вместе с `patch_dynamic` для `kvmd.gpio`. Универсальная панель кнопок/индикаторов
   в этом проекте не нужна.
 - **HID `serial` (`_mcu`)** — запасной serial→HID-бэкенд не требуется.
+- **HID `otg`/`bt`/`spi`** — заглушки/альтернативные HID-бэкенды не требуются.
 - **ATX `gpio`** — реальное реле питания (libgpiod/aiogp, `AioExclusiveRegion`,
   `AioReader`); остаются только тип `disabled` и опции конфига для дампа.
+- **MSD `otg`** — реальное OTG-хранилище, стриминг образов и NBD; остаётся тип
+  `disabled` и опции конфига. Нужен USB OTG device-режим, которого нет на x86.
+- **Сопутствующие OTG-демоны** `otg`, `otgnet`, `otgmsd`, `otgconf` — не
+  требуются (все OTG-бэкенды вне scope).
+- **`info/fan`** — развёрнутый клиент `kvmd-fan.sock`; остаётся `monitored=false`.
 - **Внешние auth-бэкенды** `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
   `htpasswd` и `forbidden`.
 
