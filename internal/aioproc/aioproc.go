@@ -26,6 +26,33 @@ func RunProcess(ctx context.Context, cmd []string) (*exec.Cmd, error) {
 	return c, nil
 }
 
+// StartProcess starts cmd with stdout and stderr wired to logger before the
+// process is created. Unlike RunProcess, the caller is responsible for waiting
+// on the returned command.
+func StartProcess(ctx context.Context, cmd []string, logger *slog.Logger, prefix string) (*exec.Cmd, error) {
+	if len(cmd) == 0 {
+		return nil, fmt.Errorf("empty command")
+	}
+	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
+	c.Stdin = nil
+	c.Cancel = func() error {
+		if c.Process == nil {
+			return nil
+		}
+		return c.Process.Signal(syscall.SIGTERM)
+	}
+	c.WaitDelay = time.Second
+	if logger != nil {
+		if err := AttachLog(c, logger, prefix); err != nil {
+			return nil, err
+		}
+	}
+	if err := c.Start(); err != nil {
+		return nil, fmt.Errorf("can't start %q: %w", cmd[0], err)
+	}
+	return c, nil
+}
+
 // AttachLog wires stdout and stderr of c to logger.
 func AttachLog(c *exec.Cmd, logger *slog.Logger, prefix string) error {
 	stdout, err := c.StdoutPipe()
