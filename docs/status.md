@@ -8,7 +8,8 @@ MSD-подсистемы (тип `disabled`; `otg` — только опции �
 начала **Фазы 3** (dispatcher подкоманд и утилиты `htpasswd`/`totp`/`override`,
 общая клиентская база `kvmdclient`/`ustreamer`, keymap/symmap, TCP-утилиты,
 media-демон с memsink и VNC-демон, этапы B1–B3 и C1–C4: RFB handshake,
-None/VNCAuth, VeNCrypt/TLS, реальный видео- и HID-прокси через kvmd/ustreamer).
+None/VNCAuth, VeNCrypt/TLS, реальный видео- и HID-прокси через kvmd/ustreamer,
+а также этап D — живая приёмка VNC на реальном ustreamer/TigerVNC).
 
 ## Что уже реализовано
 
@@ -28,7 +29,7 @@ None/VNCAuth, VeNCrypt/TLS, реальный видео- и HID-прокси ч�
 | `internal/ustreamer` | HTTP-клиент ustreamer: `/state`, `/snapshot`, `/stream` (`multipart/x-mixed-replace` JPEG), `TempError`/`PermError`, константы форматов |
 | `internal/ustreamer/memsink` | клиент `us_memsink_shared_s` (version 11): точный layout, `shm_open`/`mmap`/`flock`, `WaitFrame`, `wants.key`, `drop_same_frames`, x87/binary128 `long double` |
 | `internal/apps/media` | `kvmd-media`: HTTP `GET /`, WS `/ws` в pure/обычном режиме, fanout кадров из memsink, очередь 32 кадра и запрос keyframe |
-| `internal/apps/vnc` | `kvmd-vnc` (этапы B1–B3, C1–C4): None/VNCAuth, VeNCrypt/TLS, RFB 3.3/3.5/3.7/3.8, реальный видео-поток (JPEG/Tight/H264), HID через kvmd WS, clipboard-print, ContinuousUpdates/ExtKeys/ExtMouse, resize/rename/LEDs, text-JPEG и Azbuka04 |
+| `internal/apps/vnc` | `kvmd-vnc` (этапы B1–B3, C1–C4, D): None/VNCAuth, VeNCrypt/TLS, RFB 3.3/3.5/3.7/3.8, реальный видео-поток (JPEG/Tight/H264), HID через kvmd WS, clipboard-print, ContinuousUpdates/ExtKeys/ExtMouse, resize/rename/LEDs, text-JPEG и Azbuka04; живая приёмка TigerVNC/ustreamer |
 | `internal/apps/vnc/rfb` | протокол RFB: версии, security types, VeNCrypt, ServerInit/pixel format, `ClientEncodings` (JPEG quality, Tight/JPEG/H264 и pseudo-encodings), QEMU/ContUpdates, extended mouse, запись JPEG/Tight/H264/resize/rename/LEDs, строгая проверка encodings и таймаут SetEncodings |
 | `internal/network` | `GetListenHost`, TCP-сервер с graceful shutdown, лимитом клиентов, `TCP_NODELAY`/keepalive |
 | `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, `AT1_TO_EVDEV`, `X11_TO_AT1`, `KeysymNames`, модификаторы, парсер keymap-файлов и `Symmap`, `TextToKeyEvents` |
@@ -322,9 +323,23 @@ multipart-streamer, race-тест конкурентной отправки в W
 мышь, колесо, extended buttons, clipboard-print, rename/LEDs/ContUpdates).
 Для TLS используется самоподписанный сертификат и Go TLS-клиент.
 
+Живая приёмка (этап D, 2026-11-12): `scripts/vnc-acceptance.sh` +
+`make vnc-live` поднимает изолированный стек (ffmpeg testsrc2 →
+v4l2loopback → реальный ustreamer → Go kvmd → Go kvmd-vnc) и проверяет
+TigerVNC 1.13.1 под Xvfb. Пройдены None/VNCAuth/VeNCrypt/Plain/X509Plain,
+Tight/JPEG/H264, resize/rename/LEDs/ContUpdates, несколько клиентов,
+реконнекты и закрытие memsink. Подробная матрица и ограничения —
+в [vnc-acceptance.md](vnc-acceptance.md).
+
+При приёмке исправлены: поддержка memsink ABI v8 (ustreamer 6.55) и v11,
+fallback с offline H264 sink, JPEG-only клиенты с quality, проброс
+credentials в kvmd HTTP/WS после VeNCrypt/Plain, synthetic Shift, ломавший
+Alt+Alt+P.
+
 Ограничения этапа: anonymous TLS не поддерживается (`TLS*` используют
 X.509-сертификат); магия `/switch` (стрелки/цифры) не реализована — это
-вне scope, Alt+Alt+P поддерживается.
+вне scope, Alt+Alt+P поддерживается. VNCAuth использует USC для доступа к
+kvmd (как Python), VeNCrypt/Plain и X509Plain прокидывают credentials явно.
 
 ### Логи
 
@@ -444,6 +459,7 @@ make build        # bin/kvmd + symlinks kvmd-htpasswd/kvmd-totp/kvmd-override/kv
 make gen          # перегенерировать internal/keyboard/mappings.go
 make test         # go test ./...
 make lint         # gofmt + go vet
+make vnc-live     # живая приёмка VNC (ustreamer + TigerVNC, см. docs/vnc-acceptance.md)
 make golden       # golden-тесты Python ↔ Go (не входит в go test ./...)
 make golden-capture  # пересъёмка эталонов из Python (Docker + ../kvmd)
 ```
@@ -530,3 +546,17 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=
   интерполяция может отличаться.
 - `PollState` пока не устанавливает обработчик `SIGUSR2` (в Python он форсирует
   обновление `streamer`); триггеры `TriggerState`/`SetParams` работают.
+- Memsink поддерживает ABI v8 (ustreamer 6.55/PiKVM, `sharedSize=144`,
+  `key_requested`) и v11 (`sharedSize=176`, `client_magic`/`wants`); layout
+  определяется по version/размеру shm-объекта.
+- Go VNC принимает JPEG (encoding 21) вместе с quality; Python-версия отдаёт
+  только Tight. Tight-поведение и quality совпадают.
+- VNCAuth не даёт пары user/password для kvmd, поэтому HID/streamer/WS идут
+  через USC (Unix-socket peer credentials), как в Python. Пользователь
+  `kvmd-vnc` должен быть разрешён в `kvmd.auth.usc.users`/`usc.groups`.
+- H264 на x86-стенде проверен через synthetic memsink writer: у ustreamer
+  6.55 нет доступного H264-энкодера (`vicodec` — только FWHT). Hardware-H264
+  нужно повторно проверить на PiKVM.
+- Живая приёмка ввода выполнена с fake CH9329 PTY: физический
+  `/dev/ttyUSB0` не ответил на GET_INFO. Для проверки на target использовать
+  `HID_MODE=real` (PTY-прокси) после подключения чипа.

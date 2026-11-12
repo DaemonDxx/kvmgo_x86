@@ -1,12 +1,13 @@
 BINARY ?= kvmd
 OUT    ?= bin
 ARGS   ?=
+VNC_PHASES ?= base,auth,input,fallback,http,h264
 
 GOLDEN_DIR           ?= internal/apps/kvmd/testdata/golden
 GOLDEN_CAPTURE_IMAGE ?= pikvmgo-golden-capture
 GOLDEN_KVMD_DIR      ?= ../kvmd
 
-.PHONY: all build gen test lint fmt vet run clean docs golden golden-image golden-capture
+.PHONY: all build gen test lint fmt vet run clean docs golden golden-image golden-capture vnc-live vnc-live-fake
 
 COMPANION_BINS ?= kvmd-htpasswd kvmd-totp kvmd-override kvmd-media kvmd-vnc
 
@@ -23,6 +24,12 @@ gen:
 
 test:
 	go test ./...
+
+vnc-live: ## live VNC acceptance against a real ustreamer/CH9329 stack
+	VNC_PHASES=$(VNC_PHASES) ./scripts/vnc-acceptance.sh
+
+vnc-live-fake: ## VNC fake/E2E checks suitable for CI
+	go test ./internal/apps/vnc/...
 
 golden: ## compare the Go daemon against the Python-captured golden files
 	go test -tags golden -run TestGolden -count=1 ./internal/apps/kvmd

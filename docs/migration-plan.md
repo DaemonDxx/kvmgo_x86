@@ -128,6 +128,10 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
     JPEG/Tight, text-JPEG (Azbuka04), resize без RESIZE.
   - [x] C4: H264, RESIZE/RENAME/LEDS/ContUpdates, общий `SharedParams`,
     закрытие WS/stream при отключении, документация и E2E.
+  - [x] D1–D5: живая приёмка на реальном ustreamer/TigerVNC
+    (`make vnc-live`, `docs/vnc-acceptance.md`), исправления memsink ABI
+    v8/v11, offline-H264 fallback, JPEG-only quality, credentials в kvmd WS. H264
+    проверен на synthetic memsink, hardware-H264 — на PiKVM.
 - [x] ~~`internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL)~~ — **вне scope**
   (не требуется для простого KVM-подключения x86).
 - [x] `internal/apps/media` — memsink + HTTP/WS (`kvmd media`/`kvmd-media`).

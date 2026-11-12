@@ -10,3 +10,6 @@ coverage.txt
 # Python bytecode from local harness checks
 __pycache__/
 *.pyc
+
+# Live acceptance evidence (screenshots, logs, serial dumps)
+/artifacts/
