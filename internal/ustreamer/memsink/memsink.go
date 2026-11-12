@@ -17,6 +17,11 @@ var (
 	ErrUnsupported = errors.New("memsink is supported only on Linux")
 	// ErrInvalidFrame means the sink metadata is inconsistent.
 	ErrInvalidFrame = errors.New("memsink: invalid frame")
+	// ErrNotInitialized means the shared-memory object exists but has not been
+	// sized by the server yet, or the server has not published a frame.
+	ErrNotInitialized = errors.New("memsink: object is not initialized")
+	// ErrVersionMismatch means the object uses an unsupported ABI version.
+	ErrVersionMismatch = errors.New("memsink: ABI version mismatch")
 
 	errLockTimeout = errors.New("memsink: lock timeout")
 )
@@ -95,20 +100,20 @@ type meta struct {
 	encodeEnd   float64
 }
 
-func readMeta(mem []byte) meta {
+func readMeta(mem []byte, l layout) meta {
 	return meta{
-		used:        int(binary.LittleEndian.Uint64(mem[OffsetUsed:])),
-		width:       int(binary.LittleEndian.Uint32(mem[OffsetWidth:])),
-		height:      int(binary.LittleEndian.Uint32(mem[OffsetHeight:])),
-		format:      int(binary.LittleEndian.Uint32(mem[OffsetFormat:])),
-		stride:      int(binary.LittleEndian.Uint32(mem[OffsetStride:])),
-		online:      mem[OffsetOnline] != 0,
-		key:         mem[OffsetKey] != 0,
-		gop:         int(binary.LittleEndian.Uint32(mem[OffsetGOP:])),
-		grabBegin:   DecodeLongDouble(mem[OffsetGrabBeginTS:]),
-		grabEnd:     DecodeLongDouble(mem[OffsetGrabEndTS:]),
-		encodeBegin: DecodeLongDouble(mem[OffsetEncodeBeginTS:]),
-		encodeEnd:   DecodeLongDouble(mem[OffsetEncodeEndTS:]),
+		used:        int(binary.LittleEndian.Uint64(mem[l.offsetUsed:])),
+		width:       int(binary.LittleEndian.Uint32(mem[l.offsetWidth:])),
+		height:      int(binary.LittleEndian.Uint32(mem[l.offsetHeight:])),
+		format:      int(binary.LittleEndian.Uint32(mem[l.offsetFormat:])),
+		stride:      int(binary.LittleEndian.Uint32(mem[l.offsetStride:])),
+		online:      mem[l.offsetOnline] != 0,
+		key:         mem[l.offsetKey] != 0,
+		gop:         int(binary.LittleEndian.Uint32(mem[l.offsetGOP:])),
+		grabBegin:   DecodeLongDouble(mem[l.offsetGrabBeginTS:]),
+		grabEnd:     DecodeLongDouble(mem[l.offsetGrabEndTS:]),
+		encodeBegin: DecodeLongDouble(mem[l.offsetEncodeBeginTS:]),
+		encodeEnd:   DecodeLongDouble(mem[l.offsetEncodeEndTS:]),
 	}
 }
 
@@ -145,6 +150,7 @@ func (m meta) frame(data []byte) *Frame {
 type Sink struct {
 	opts     Options
 	dataSize int
+	layout   layout
 	fd       int
 	mem      []byte
 
@@ -167,13 +173,37 @@ func Open(opts Options) (*Sink, error) {
 	if err != nil {
 		return nil, err
 	}
-	fd, mem, err := openShared(opts.Obj, dataSize)
+	fd, mem, err := openShared(opts.Obj)
 	if err != nil {
 		return nil, fmt.Errorf("can't open memsink %q: %w", opts.Obj, err)
 	}
+
+	fileSize := len(mem)
+	version := uint32(0)
+	if fileSize >= OffsetVersion+4 {
+		version = binary.LittleEndian.Uint32(mem[OffsetVersion:])
+	}
+	l, ok := layoutForVersion(version)
+	if !ok {
+		// A freshly created object may contain only zeroes. Its size already
+		// tells us which ABI the server is going to use.
+		l, ok = layoutForFileSize(fileSize, dataSize)
+	}
+	if !ok {
+		_ = closeShared(fd, mem)
+		return nil, fmt.Errorf("can't open memsink %q: unsupported ABI version %d (file size %d)",
+			opts.Obj, version, fileSize)
+	}
+	if fileSize < l.sharedSize+dataSize {
+		_ = closeShared(fd, mem)
+		return nil, fmt.Errorf("can't open memsink %q: truncated object: %d < %d",
+			opts.Obj, fileSize, l.sharedSize+dataSize)
+	}
+
 	return &Sink{
 		opts:     opts,
 		dataSize: dataSize,
+		layout:   l,
 		fd:       fd,
 		mem:      mem,
 	}, nil
@@ -222,23 +252,30 @@ func (s *Sink) WaitFrame(keyRequired bool) (*Frame, error) {
 		}
 
 		now := time.Now()
-		if binary.LittleEndian.Uint64(s.mem[OffsetMagic:]) != Magic ||
-			binary.LittleEndian.Uint32(s.mem[OffsetVersion:]) != Version {
+		magic := binary.LittleEndian.Uint64(s.mem[s.layout.offsetMagic:])
+		version := binary.LittleEndian.Uint32(s.mem[s.layout.offsetVersion:])
+		if magic != Magic || version != s.layout.version {
 			if err := unlockShared(s.fd); err != nil {
 				return nil, err
 			}
 			if !now.Before(deadline) {
-				return nil, ErrNoData
+				if magic == 0 || version == 0 {
+					return nil, ErrNotInitialized
+				}
+				return nil, ErrVersionMismatch
 			}
 			time.Sleep(time.Millisecond)
 			continue
 		}
 
-		// Let the sink know that the client is alive.
-		binary.LittleEndian.PutUint64(s.mem[OffsetClientMagic:], Magic)
-		EncodeLongDouble(s.mem[OffsetLastClientTS:], monotonicNow())
+		// Let the sink know that the client is alive. ABI v8 only has
+		// last_client_ts/key_requested; v11 also has client_magic and wants.
+		if s.layout.offsetClientMagic >= 0 {
+			binary.LittleEndian.PutUint64(s.mem[s.layout.offsetClientMagic:], Magic)
+		}
+		EncodeLongDouble(s.mem[s.layout.offsetLastClientTS:], monotonicNow())
 
-		id := binary.LittleEndian.Uint64(s.mem[OffsetID:])
+		id := binary.LittleEndian.Uint64(s.mem[s.layout.offsetID:])
 		if id == s.lastID {
 			if err := unlockShared(s.fd); err != nil {
 				return nil, err
@@ -250,7 +287,7 @@ func (s *Sink) WaitFrame(keyRequired bool) (*Frame, error) {
 			continue
 		}
 
-		m := readMeta(s.mem)
+		m := readMeta(s.mem, s.layout)
 		if m.used == 0 {
 			// The server writes an empty initialization frame before the
 			// first real one. Treat it like "no data yet".
@@ -271,7 +308,7 @@ func (s *Sink) WaitFrame(keyRequired bool) (*Frame, error) {
 		if s.opts.DropSameFrames > 0 && s.hasFrame &&
 			m.sameGeometry(s.lastMeta) &&
 			s.lastFrameAt.Add(s.opts.DropSameFrames).After(now) &&
-			bytes.Equal(s.lastData, s.mem[DataOffset:DataOffset+m.used]) {
+			bytes.Equal(s.lastData, s.mem[s.layout.dataOffset:s.layout.dataOffset+m.used]) {
 			s.lastID = id
 			if err := unlockShared(s.fd); err != nil {
 				return nil, err
@@ -284,7 +321,7 @@ func (s *Sink) WaitFrame(keyRequired bool) (*Frame, error) {
 		}
 
 		data := make([]byte, m.used)
-		copy(data, s.mem[DataOffset:DataOffset+m.used])
+		copy(data, s.mem[s.layout.dataOffset:s.layout.dataOffset+m.used])
 
 		frame := m.frame(data)
 		frame.ID = id
@@ -294,8 +331,13 @@ func (s *Sink) WaitFrame(keyRequired bool) (*Frame, error) {
 		s.lastData = data
 		s.hasFrame = true
 
-		if keyRequired && s.mem[OffsetWantsKey] == 0 {
-			s.mem[OffsetWantsKey] = 1
+		if keyRequired {
+			if s.layout.offsetWantsKey >= 0 && s.mem[s.layout.offsetWantsKey] == 0 {
+				s.mem[s.layout.offsetWantsKey] = 1
+			}
+			if s.layout.offsetKeyRequested >= 0 && s.mem[s.layout.offsetKeyRequested] == 0 {
+				s.mem[s.layout.offsetKeyRequested] = 1
+			}
 		}
 		if err := unlockShared(s.fd); err != nil {
 			return nil, err

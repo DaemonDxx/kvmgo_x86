@@ -23,9 +23,15 @@ type fakeSink struct {
 	fd       int
 	mem      []byte
 	dataSize int
+	layout   layout
 }
 
 func newFakeSink(t *testing.T, suffix string) *fakeSink {
+	t.Helper()
+	return newFakeSinkLayout(t, suffix, layoutV11)
+}
+
+func newFakeSinkLayout(t *testing.T, suffix string, l layout) *fakeSink {
 	t.Helper()
 	name := fmt.Sprintf("pikvmgo-test-%d-%d:%s", os.Getpid(), time.Now().UnixNano(), suffix)
 	path := "/dev/shm/" + name
@@ -39,26 +45,26 @@ func newFakeSink(t *testing.T, suffix string) *fakeSink {
 		_ = unix.Unlink(path)
 		t.Fatalf("DataSize: %v", err)
 	}
-	if err := unix.Ftruncate(fd, int64(SharedSize+dataSize)); err != nil {
+	if err := unix.Ftruncate(fd, int64(l.sharedSize+dataSize)); err != nil {
 		_ = unix.Close(fd)
 		_ = unix.Unlink(path)
 		t.Fatalf("ftruncate: %v", err)
 	}
-	mem, err := unix.Mmap(fd, 0, SharedSize+dataSize, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+	mem, err := unix.Mmap(fd, 0, l.sharedSize+dataSize, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
 	if err != nil {
 		_ = unix.Close(fd)
 		_ = unix.Unlink(path)
 		t.Fatalf("mmap: %v", err)
 	}
-	sink := &fakeSink{t: t, name: name, path: path, fd: fd, mem: mem, dataSize: dataSize}
+	sink := &fakeSink{t: t, name: name, path: path, fd: fd, mem: mem, dataSize: dataSize, layout: l}
 	t.Cleanup(sink.close)
 	sink.init()
 	return sink
 }
 
 func (f *fakeSink) init() {
-	binary.LittleEndian.PutUint64(f.mem[OffsetMagic:], Magic)
-	binary.LittleEndian.PutUint32(f.mem[OffsetVersion:], Version)
+	binary.LittleEndian.PutUint64(f.mem[f.layout.offsetMagic:], Magic)
+	binary.LittleEndian.PutUint32(f.mem[f.layout.offsetVersion:], f.layout.version)
 }
 
 func (f *fakeSink) close() {
@@ -78,35 +84,51 @@ func (f *fakeSink) put(id uint64, data []byte, key bool) {
 	if len(data) > f.dataSize {
 		f.t.Fatalf("frame data too large: %d > %d", len(data), f.dataSize)
 	}
-	binary.LittleEndian.PutUint64(f.mem[OffsetID:], id)
-	binary.LittleEndian.PutUint64(f.mem[OffsetUsed:], uint64(len(data)))
-	binary.LittleEndian.PutUint32(f.mem[OffsetWidth:], 640)
-	binary.LittleEndian.PutUint32(f.mem[OffsetHeight:], 480)
-	binary.LittleEndian.PutUint32(f.mem[OffsetFormat:], testFormatJPEG)
-	binary.LittleEndian.PutUint32(f.mem[OffsetStride:], 0)
-	f.mem[OffsetOnline] = 1
+	l := f.layout
+	binary.LittleEndian.PutUint64(f.mem[l.offsetID:], id)
+	binary.LittleEndian.PutUint64(f.mem[l.offsetUsed:], uint64(len(data)))
+	binary.LittleEndian.PutUint32(f.mem[l.offsetWidth:], 640)
+	binary.LittleEndian.PutUint32(f.mem[l.offsetHeight:], 480)
+	binary.LittleEndian.PutUint32(f.mem[l.offsetFormat:], testFormatJPEG)
+	binary.LittleEndian.PutUint32(f.mem[l.offsetStride:], 0)
+	f.mem[l.offsetOnline] = 1
 	if key {
-		f.mem[OffsetKey] = 1
+		f.mem[l.offsetKey] = 1
 	} else {
-		f.mem[OffsetKey] = 0
+		f.mem[l.offsetKey] = 0
 	}
-	binary.LittleEndian.PutUint32(f.mem[OffsetGOP:], 0)
-	EncodeLongDouble(f.mem[OffsetGrabBeginTS:], 100.25)
-	EncodeLongDouble(f.mem[OffsetGrabEndTS:], 100.5)
-	EncodeLongDouble(f.mem[OffsetEncodeBeginTS:], 101.25)
-	EncodeLongDouble(f.mem[OffsetEncodeEndTS:], 101.5)
-	copy(f.mem[DataOffset:], data)
+	binary.LittleEndian.PutUint32(f.mem[l.offsetGOP:], 0)
+	EncodeLongDouble(f.mem[l.offsetGrabBeginTS:], 100.25)
+	EncodeLongDouble(f.mem[l.offsetGrabEndTS:], 100.5)
+	EncodeLongDouble(f.mem[l.offsetEncodeBeginTS:], 101.25)
+	EncodeLongDouble(f.mem[l.offsetEncodeEndTS:], 101.5)
+	copy(f.mem[l.dataOffset:], data)
 }
 
 func (f *fakeSink) clientMagic() uint64 {
-	return binary.LittleEndian.Uint64(f.mem[OffsetClientMagic:])
+	if f.layout.offsetClientMagic < 0 {
+		return 0
+	}
+	return binary.LittleEndian.Uint64(f.mem[f.layout.offsetClientMagic:])
 }
 
 func (f *fakeSink) lastClientTS() float64 {
-	return DecodeLongDouble(f.mem[OffsetLastClientTS:])
+	return DecodeLongDouble(f.mem[f.layout.offsetLastClientTS:])
 }
 
-func (f *fakeSink) wantsKey() bool { return f.mem[OffsetWantsKey] != 0 }
+func (f *fakeSink) wantsKey() bool {
+	if f.layout.offsetWantsKey >= 0 {
+		return f.mem[f.layout.offsetWantsKey] != 0
+	}
+	return f.mem[f.layout.offsetKeyRequested] != 0
+}
+
+func (f *fakeSink) clearLiveness() {
+	if f.layout.offsetClientMagic >= 0 {
+		binary.LittleEndian.PutUint64(f.mem[f.layout.offsetClientMagic:], 0)
+	}
+	EncodeLongDouble(f.mem[f.layout.offsetLastClientTS:], 0)
+}
 
 func TestWaitFrame(t *testing.T) {
 	fake := newFakeSink(t, "jpeg")
@@ -157,8 +179,7 @@ func TestWaitFrameSameIDAndLiveness(t *testing.T) {
 
 	// Clear the liveness fields to prove they are refreshed even when no new
 	// frame is available.
-	binary.LittleEndian.PutUint64(fake.mem[OffsetClientMagic:], 0)
-	EncodeLongDouble(fake.mem[OffsetLastClientTS:], 0)
+	fake.clearLiveness()
 
 	start := time.Now()
 	if _, err := sink.WaitFrame(false); !errors.Is(err, ErrNoData) {
@@ -169,6 +190,67 @@ func TestWaitFrameSameIDAndLiveness(t *testing.T) {
 	}
 	if fake.clientMagic() != Magic || fake.lastClientTS() <= 0 {
 		t.Fatalf("liveness was not refreshed: magic=%#x ts=%v", fake.clientMagic(), fake.lastClientTS())
+	}
+}
+
+func TestWaitFrameLegacyV8(t *testing.T) {
+	fake := newFakeSinkLayout(t, "jpeg", layoutV8)
+	sink, err := Open(Options{Obj: fake.name, LockTimeout: 100 * time.Millisecond, WaitTimeout: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer sink.Close()
+
+	fake.put(1, []byte("JPEGDATA"), true)
+	frame, err := sink.WaitFrame(false)
+	if err != nil {
+		t.Fatalf("WaitFrame: %v", err)
+	}
+	if string(frame.Data) != "JPEGDATA" || frame.Used != 8 {
+		t.Fatalf("unexpected frame: %#v", frame)
+	}
+	if frame.Width != 640 || frame.Height != 480 || frame.Format != testFormatJPEG || !frame.Online || !frame.Key {
+		t.Fatalf("unexpected metadata: %#v", frame)
+	}
+	if frame.GrabBeginTS != 100.25 || frame.GrabEndTS != 100.5 ||
+		frame.EncodeBeginTS != 101.25 || frame.EncodeEndTS != 101.5 {
+		t.Fatalf("unexpected timestamps: %#v", frame)
+	}
+	if fake.lastClientTS() <= 0 {
+		t.Fatalf("last_client_ts was not updated: %v", fake.lastClientTS())
+	}
+}
+
+func TestWaitFrameNotInitialized(t *testing.T) {
+	fake := newFakeSink(t, "h264")
+	// A freshly created sink has the right file size but no magic/version yet.
+	binary.LittleEndian.PutUint64(fake.mem[OffsetMagic:], 0)
+	binary.LittleEndian.PutUint32(fake.mem[OffsetVersion:], 0)
+
+	sink, err := Open(Options{Obj: fake.name, LockTimeout: 10 * time.Millisecond, WaitTimeout: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer sink.Close()
+	if _, err := sink.WaitFrame(true); !errors.Is(err, ErrNotInitialized) {
+		t.Fatalf("WaitFrame = %v, want ErrNotInitialized", err)
+	}
+}
+
+func TestWaitFrameKeyRequiredLegacyV8(t *testing.T) {
+	fake := newFakeSinkLayout(t, "h264", layoutV8)
+	sink, err := Open(Options{Obj: fake.name, LockTimeout: 100 * time.Millisecond, WaitTimeout: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer sink.Close()
+
+	fake.put(1, []byte("H264"), false)
+	if _, err := sink.WaitFrame(true); err != nil {
+		t.Fatalf("WaitFrame: %v", err)
+	}
+	if !fake.wantsKey() {
+		t.Fatal("key_requested was not set")
 	}
 }
 
@@ -234,8 +316,14 @@ func TestWaitFrameInvalid(t *testing.T) {
 	}
 
 	binary.LittleEndian.PutUint64(fake.mem[OffsetMagic:], 0)
-	if _, err := sink.WaitFrame(false); !errors.Is(err, ErrNoData) {
-		t.Fatalf("WaitFrame(bad magic) = %v, want ErrNoData", err)
+	if _, err := sink.WaitFrame(false); !errors.Is(err, ErrNotInitialized) {
+		t.Fatalf("WaitFrame(bad magic) = %v, want ErrNotInitialized", err)
+	}
+
+	binary.LittleEndian.PutUint64(fake.mem[OffsetMagic:], Magic)
+	binary.LittleEndian.PutUint32(fake.mem[OffsetVersion:], 999)
+	if _, err := sink.WaitFrame(false); !errors.Is(err, ErrVersionMismatch) {
+		t.Fatalf("WaitFrame(bad version) = %v, want ErrVersionMismatch", err)
 	}
 }
 

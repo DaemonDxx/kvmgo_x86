@@ -11,13 +11,23 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func openShared(obj string, dataSize int) (int, []byte, error) {
+func openShared(obj string) (int, []byte, error) {
 	path := "/dev/shm/" + strings.TrimPrefix(obj, "/")
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return -1, nil, &osPathError{path: path, err: err}
 	}
-	mem, err := unix.Mmap(fd, 0, SharedSize+dataSize, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		_ = unix.Close(fd)
+		return -1, nil, fmt.Errorf("fstat %s: %w", path, err)
+	}
+	if st.Size <= 0 {
+		_ = unix.Close(fd)
+		return -1, nil, ErrNotInitialized
+	}
+	size := int(st.Size)
+	mem, err := unix.Mmap(fd, 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
 	if err != nil {
 		_ = unix.Close(fd)
 		return -1, nil, fmt.Errorf("mmap %s: %w", path, err)

@@ -217,6 +217,22 @@ func TestMagicClipboardPrint(t *testing.T) {
 	}
 }
 
+func TestMagicSurvivesFakeShift(t *testing.T) {
+	client, _ := newTestVNCClient(t, writeEmptyKeymap(t))
+	printed := 0
+	client.magic = newMagicHandler(client.sendKeyEvent, func() { printed++ })
+	for range 2 {
+		client.handleKeyEvent(0xffe9, true)
+		client.handleKeyEvent(0xffe9, false)
+	}
+	// Uppercase P needs a synthetic Shift. That synthetic event must not
+	// consume the two Alt taps.
+	client.handleKeyEvent(0x50, true)
+	if printed != 1 {
+		t.Fatalf("printed = %d, want 1", printed)
+	}
+}
+
 func TestMagicTimesOut(t *testing.T) {
 	var printed int
 	magic := newMagicHandler(func(int, bool) {}, func() { printed++ })

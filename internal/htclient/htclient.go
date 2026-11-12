@@ -62,6 +62,8 @@ type ClientOptions struct {
 	UnixPath  string
 	Timeout   time.Duration
 	UserAgent string
+	// Headers are added to every request. Per-request headers override them.
+	Headers http.Header
 }
 
 // Client is a small HTTP client that talks to a Unix socket.
@@ -82,6 +84,7 @@ func NewClient(opts ClientOptions) *Client {
 			return dialer.DialContext(ctx, "unix", opts.UnixPath)
 		},
 	}
+	opts.Headers = cloneHeader(opts.Headers)
 	return &Client{
 		opts:       opts,
 		httpClient: &http.Client{Transport: transport, Timeout: opts.Timeout},
@@ -91,6 +94,17 @@ func NewClient(opts ClientOptions) *Client {
 
 // CloseIdleConnections releases pooled connections.
 func (c *Client) CloseIdleConnections() { c.httpClient.CloseIdleConnections() }
+
+func cloneHeader(header http.Header) http.Header {
+	if header == nil {
+		return nil
+	}
+	out := make(http.Header, len(header))
+	for key, values := range header {
+		out[key] = append([]string(nil), values...)
+	}
+	return out
+}
 
 // Get performs a GET request. The caller owns the response body.
 func (c *Client) Get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
@@ -124,10 +138,11 @@ func (c *Client) DoHeaders(
 	if err != nil {
 		return nil, err
 	}
+	for key, values := range c.opts.Headers {
+		req.Header[key] = append([]string(nil), values...)
+	}
 	for key, values := range headers {
-		for _, value := range values {
-			req.Header.Add(key, value)
-		}
+		req.Header[key] = append([]string(nil), values...)
 	}
 	if req.Header.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", c.opts.UserAgent)

@@ -21,6 +21,9 @@ type Options struct {
 	UnixPath  string
 	Timeout   time.Duration
 	UserAgent string
+	// Headers are added to every HTTP and WebSocket request. Per-request
+	// headers override them.
+	Headers http.Header
 }
 
 // Client is a typed kvmd API client. Its sub-clients mirror the Python
@@ -52,6 +55,7 @@ func NewClient(opts Options) *Client {
 			UnixPath:  opts.UnixPath,
 			Timeout:   opts.Timeout,
 			UserAgent: opts.UserAgent,
+			Headers:   opts.Headers,
 		}),
 	}
 	c.Auth = &AuthAPI{client: c}
@@ -87,6 +91,23 @@ func OptionsFromConfig(root *config.Section, app string) Options {
 // NewFromConfig builds a client from a resolved configuration.
 func NewFromConfig(root *config.Section, app string) *Client {
 	return NewClient(OptionsFromConfig(root, app))
+}
+
+// WithAuth returns a new client that sends the given KVMD credentials with
+// every HTTP and WebSocket request. Empty credentials keep the original
+// headers (VNCAuth relies on Unix-socket peer credentials instead).
+func (c *Client) WithAuth(user, passwd string) *Client {
+	opts := c.opts
+	if opts.Headers == nil {
+		opts.Headers = make(http.Header)
+	} else {
+		opts.Headers = opts.Headers.Clone()
+	}
+	if user != "" || passwd != "" {
+		opts.Headers.Set("X-KVMD-User", user)
+		opts.Headers.Set("X-KVMD-Passwd", passwd)
+	}
+	return NewClient(opts)
 }
 
 // Close releases idle HTTP connections.
@@ -272,7 +293,11 @@ type WsSession struct {
 // the lifetime of the session.
 func (c *Client) Ws(stream bool) (*WsSession, error) {
 	query := url.Values{"stream": []string{strconv.Itoa(boolInt(stream))}}
-	header := http.Header{"User-Agent": []string{c.opts.UserAgent}}
+	header := c.opts.Headers.Clone()
+	if header == nil {
+		header = make(http.Header)
+	}
+	header.Set("User-Agent", c.opts.UserAgent)
 	ws, err := htclient.DialWs(htclient.WsOptions{
 		UnixPath:         c.opts.UnixPath,
 		Path:             "/ws?" + query.Encode(),

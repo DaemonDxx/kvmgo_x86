@@ -67,6 +67,9 @@ func TestAppAuthAPI(t *testing.T) {
 					"type": "htpasswd",
 					"file": htpasswdPath,
 				},
+				// Do not depend on /etc/kvmd/totp.secret (which exists and is
+				// unreadable on some Linux test hosts).
+				"totp": map[string]any{"secret": map[string]any{"file": ""}},
 			},
 			"hid": map[string]any{
 				"type":   "ch9329",

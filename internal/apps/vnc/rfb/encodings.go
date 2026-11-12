@@ -94,8 +94,9 @@ func NewClientEncodings(encodings []int32) ClientEncodings {
 			}
 		}
 	}
-	// The Python server only honours JPEG quality levels together with Tight.
-	if out.HasTight && foundQuality {
+	// Tight and plain JPEG both use the client's quality level. The Python
+	// server only emits Tight, but the Go server also supports encoding 21.
+	if (out.HasTight || out.HasJPEG) && foundQuality {
 		out.JPEGQuality = JPEGQualityLevels[bestQuality]
 	}
 	return out

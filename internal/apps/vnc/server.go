@@ -33,6 +33,11 @@ func (a *App) handleClient(ctx context.Context, conn *net.TCPConn) error {
 		return fmt.Errorf("can't check kvmd auth mode: %w", err)
 	}
 
+	// The credentials entered for VeNCrypt/Plain must also be used for the
+	// kvmd HTTP and WebSocket calls made on behalf of this client. VNCAuth has
+	// no user/password pair; like Python, it relies on Unix-socket peer
+	// credentials (USC) for kvmd access.
+	var client *vncClient
 	security := rfb.SecurityOptions{
 		NoneAllowed: noneAllowed,
 		VeNCrypt:    a.config.VeNCryptEnabled,
@@ -40,17 +45,29 @@ func (a *App) handleClient(ctx context.Context, conn *net.TCPConn) error {
 	}
 	if !noneAllowed {
 		security.UserPass = func(user, passwd string) (bool, error) {
-			return a.kvmd.Auth.Check(ctx, user, passwd)
+			ok, err := a.kvmd.Auth.Check(ctx, user, passwd)
+			if ok && client != nil {
+				client.useAuth(user, passwd)
+			}
+			return ok, err
 		}
 		check, err := vncAuthFunc(a.config.VNCAuthEnabled, a.config.VNCAuthFile)
 		if err != nil {
 			logger.Error("can't load VNCAuth passwords", "err", err)
 		}
-		security.VNCAuth = check
+		if check != nil {
+			security.VNCAuth = func(challenge, response []byte) (bool, error) {
+				ok, err := check(challenge, response)
+				if ok && client != nil {
+					client.useAuth("", "")
+				}
+				return ok, err
+			}
+		}
 	}
 
 	server := rfb.NewServer(conn, a.rfbOptions(security))
-	client := newVNCClient(ctx, a, logger, server)
+	client = newVNCClient(ctx, a, logger, server)
 	server.SetHandler(client)
 	defer client.Close()
 

@@ -4,7 +4,7 @@ package memsink
 
 import "time"
 
-func openShared(_ string, _ int) (int, []byte, error) {
+func openShared(_ string) (int, []byte, error) {
 	return -1, nil, ErrUnsupported
 }
 

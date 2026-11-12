@@ -36,9 +36,10 @@ func TestClientEncodings(t *testing.T) {
 			quality:   80,
 		},
 		{
-			name:      "jpeg without tight has no quality",
+			name:      "jpeg with quality",
 			encodings: []int32{EncodingJPEG, -23},
 			jpeg:      true,
+			quality:   100,
 		},
 		{
 			name:        "h264 and pseudo",
@@ -86,6 +87,9 @@ func TestClientEncodingsValidate(t *testing.T) {
 	}
 	if err := NewClientEncodings([]int32{EncodingTight}).Validate(false); err == nil {
 		t.Fatal("Tight without quality accepted")
+	}
+	if err := NewClientEncodings([]int32{EncodingJPEG, -32}).Validate(false); err != nil {
+		t.Fatalf("JPEG+quality rejected: %v", err)
 	}
 	if err := NewClientEncodings([]int32{0}).Validate(true); err != nil {
 		t.Fatalf("AllowRaw rejected: %v", err)

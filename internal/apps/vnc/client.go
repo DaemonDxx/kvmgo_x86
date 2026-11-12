@@ -12,9 +12,11 @@ import (
 
 	"github.com/pikvm/pikvmgo/internal/apps/vnc/rfb"
 	"github.com/pikvm/pikvmgo/internal/keyboard"
+	"github.com/pikvm/pikvmgo/internal/kvmdclient"
 	"github.com/pikvm/pikvmgo/internal/mouse"
 	"github.com/pikvm/pikvmgo/internal/tools"
 	"github.com/pikvm/pikvmgo/internal/ustreamer"
+	"github.com/pikvm/pikvmgo/internal/ustreamer/memsink"
 )
 
 // wsSender is the subset of kvmdclient.WsSession used by the VNC client. It
@@ -33,6 +35,7 @@ type vncClient struct {
 	app    *App
 	logger *slog.Logger
 	server *rfb.Server
+	kvmd   *kvmdclient.Client
 
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -82,6 +85,7 @@ func newVNCClient(ctx context.Context, app *App, logger *slog.Logger, server *rf
 		app:          app,
 		logger:       logger,
 		server:       server,
+		kvmd:         app.kvmd,
 		ctx:          clientCtx,
 		cancel:       cancel,
 		wsReady:      make(chan struct{}),
@@ -91,6 +95,17 @@ func newVNCClient(ctx context.Context, app *App, logger *slog.Logger, server *rf
 	}
 	c.magic = newMagicHandler(c.sendKeyEvent, c.printClipboard)
 	return c
+}
+
+// useAuth switches subsequent kvmd HTTP/WS calls to the credentials entered
+// during the RFB handshake. Empty credentials mean "reuse the daemon client"
+// (VNCAuth authorizes through Unix-socket peer credentials).
+func (c *vncClient) useAuth(user, passwd string) {
+	if user == "" && passwd == "" {
+		c.kvmd = c.app.kvmd
+		return
+	}
+	c.kvmd = c.app.kvmd.WithAuth(user, passwd)
 }
 
 func (c *vncClient) encodingsSnapshot() rfb.ClientEncodings {
@@ -118,6 +133,9 @@ func (c *vncClient) Close() {
 	}
 	c.wsMu.Unlock()
 	c.wg.Wait()
+	if c.kvmd != nil && c.kvmd != c.app.kvmd {
+		c.kvmd.Close()
+	}
 }
 
 func (c *vncClient) start() {
@@ -291,11 +309,11 @@ func (c *vncClient) kvmdLoop() {
 	defer c.readyOnce.Do(func() { close(c.wsReady) })
 
 	mouseOutput := c.app.config.MouseOutput
-	if err := c.app.kvmd.Hid.SetParams(c.ctx, nil, &mouseOutput); err != nil {
+	if err := c.kvmd.Hid.SetParams(c.ctx, nil, &mouseOutput); err != nil {
 		c.logger.Warn("can't apply HID params", "err", err)
 	}
 
-	ws, err := c.app.kvmd.Ws(true)
+	ws, err := c.kvmd.Ws(true)
 	if err != nil {
 		c.fail(fmt.Errorf("can't connect to kvmd websocket: %w", err))
 		return
@@ -353,7 +371,7 @@ func (c *vncClient) handleWSEvent(eventType string, event map[string]any) {
 
 func (c *vncClient) applyStreamerParams() {
 	encodings := c.encodingsSnapshot()
-	state, err := c.app.kvmd.Streamer.GetState(c.ctx)
+	state, err := c.kvmd.Streamer.GetState(c.ctx)
 	if err != nil {
 		if c.ctx.Err() == nil {
 			c.logger.Warn("can't read streamer state", "err", err)
@@ -368,7 +386,7 @@ func (c *vncClient) applyStreamerParams() {
 		}
 	}
 	fps := c.app.config.DesiredFPS
-	if err := c.app.kvmd.Streamer.SetParams(c.ctx, quality, &fps); err != nil {
+	if err := c.kvmd.Streamer.SetParams(c.ctx, quality, &fps); err != nil {
 		if c.ctx.Err() == nil {
 			c.logger.Warn("can't apply streamer params", "err", err)
 		}
@@ -420,10 +438,14 @@ func (c *vncClient) streamerLoop() {
 		reader, err := source.Open(c.ctx)
 		if err != nil {
 			var permanent *ustreamer.StreamerPermError
-			if errors.As(err, &permanent) && source != defaultSource {
+			switch {
+			case errors.As(err, &permanent) && source != defaultSource:
 				c.logger.Warn("permanent streamer error, switching to default", "streamer", source, "err", err)
 				source = defaultSource
-			} else {
+			case (errors.Is(err, memsink.ErrNotInitialized) || errors.Is(err, memsink.ErrVersionMismatch)) && source != defaultSource:
+				c.logger.Info("preferred streamer is not ready, switching to default", "streamer", source, "err", err)
+				source = defaultSource
+			default:
 				c.logger.Info("waiting for stream", "streamer", source, "err", err)
 			}
 			c.postText("Waiting for stream ...")
@@ -448,10 +470,14 @@ func (c *vncClient) streamerLoop() {
 					return
 				}
 				var permanent *ustreamer.StreamerPermError
-				if errors.As(err, &permanent) && source != defaultSource {
+				switch {
+				case errors.As(err, &permanent) && source != defaultSource:
 					c.logger.Warn("permanent streamer error, switching to default", "streamer", source, "err", err)
 					source = defaultSource
-				} else {
+				case (errors.Is(err, memsink.ErrNotInitialized) || errors.Is(err, memsink.ErrVersionMismatch)) && source != defaultSource:
+					c.logger.Info("preferred streamer is not ready, switching to default", "streamer", source, "err", err)
+					source = defaultSource
+				default:
 					c.logger.Info("waiting for stream", "streamer", source, "err", err)
 				}
 				c.postText("Waiting for stream ...")
@@ -742,12 +768,14 @@ func (c *vncClient) handleKeyEvent(keysym int, down bool) {
 	if key == 0 {
 		return
 	}
+	// Synthetic Shift must bypass the magic handler: it is not a client key
+	// event and must not consume Alt+Alt taps before the real P arrives.
 	if fakeShift {
-		c.magic.handleKey(keyboard.KeyLeftShift, true)
+		c.sendKeyEvent(keyboard.KeyLeftShift, true)
 	}
 	c.magic.handleKey(key, down)
 	if fakeShift {
-		c.magic.handleKey(keyboard.KeyLeftShift, false)
+		c.sendKeyEvent(keyboard.KeyLeftShift, false)
 	}
 }
 
@@ -768,7 +796,7 @@ func (c *vncClient) printClipboard() {
 	c.logger.Info("printing clipboard", "chars", len([]rune(text)))
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	defer cancel()
-	keymaps, err := c.app.kvmd.Hid.GetKeymaps(ctx)
+	keymaps, err := c.kvmd.Hid.GetKeymaps(ctx)
 	if err != nil {
 		c.logger.Warn("can't read keymaps", "err", err)
 		return
@@ -784,7 +812,7 @@ func (c *vncClient) printClipboard() {
 	if !found {
 		name = keymaps.Default
 	}
-	if err := c.app.kvmd.Hid.Print(ctx, text, 0, name); err != nil {
+	if err := c.kvmd.Hid.Print(ctx, text, 0, name); err != nil {
 		c.logger.Warn("can't print clipboard", "err", err)
 	}
 }

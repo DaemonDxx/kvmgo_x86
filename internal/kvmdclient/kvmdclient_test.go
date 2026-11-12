@@ -140,6 +140,31 @@ func TestWsSession(t *testing.T) {
 	}
 }
 
+func TestWithAuthHeaders(t *testing.T) {
+	sock, _, stop := startKVMD(t)
+	defer stop()
+
+	client := NewClient(Options{UnixPath: sock, Timeout: 3 * time.Second}).WithAuth("test", "secret")
+	defer client.Close()
+	result, err := client.HTTP().GetResult(context.Background(), "/echo-headers", nil)
+	if err != nil {
+		t.Fatalf("GetResult: %v", err)
+	}
+	if result["user"] != "test" || result["passwd"] != "secret" {
+		t.Fatalf("headers = %#v", result)
+	}
+
+	anonymous := NewClient(Options{UnixPath: sock, Timeout: 3 * time.Second})
+	defer anonymous.Close()
+	result, err = anonymous.HTTP().GetResult(context.Background(), "/echo-headers", nil)
+	if err != nil {
+		t.Fatalf("anonymous GetResult: %v", err)
+	}
+	if result["user"] != "" || result["passwd"] != "" {
+		t.Fatalf("anonymous headers = %#v", result)
+	}
+}
+
 func TestOptionsFromConfig(t *testing.T) {
 	cfg, err := config.Make(map[string]any{
 		"kvmd": map[string]any{
@@ -182,6 +207,12 @@ func startKVMD(t *testing.T) (string, chan []byte, func()) {
 	})
 	srv.AddHTTP("GET", "/streamer", false, false, func(*gin.Context) (any, error) {
 		return map[string]any{"hello": "streamer"}, nil
+	})
+	srv.AddHTTP("GET", "/echo-headers", false, false, func(c *gin.Context) (any, error) {
+		return map[string]any{
+			"user":   c.GetHeader("X-KVMD-User"),
+			"passwd": c.GetHeader("X-KVMD-Passwd"),
+		}, nil
 	})
 	srv.AddHTTP("POST", "/streamer/set_params", false, false, func(c *gin.Context) (any, error) {
 		if c.Query("quality") != "75" || c.Query("desired_fps") != "" {
