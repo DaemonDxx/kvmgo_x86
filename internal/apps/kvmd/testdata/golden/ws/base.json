@@ -167,6 +167,16 @@
             },
             "event_type": "loop"
         },
+        "msd": {
+            "event": {
+                "busy": false,
+                "drive": null,
+                "enabled": false,
+                "online": "<bool>",
+                "storage": null
+            },
+            "event_type": "msd"
+        },
         "streamer": {
             "event": {
                 "applied": {

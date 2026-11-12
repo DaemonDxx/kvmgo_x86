@@ -1,0 +1,13 @@
+{
+    "body": {
+        "ok": false,
+        "result": {
+            "error": "MsdDisabledError",
+            "error_msg": "MSD is disabled"
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 400
+}

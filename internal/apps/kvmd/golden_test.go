@@ -41,6 +41,7 @@ import (
 	authregistry "github.com/pikvm/pikvmgo/internal/plugins/auth/registry"
 	"github.com/pikvm/pikvmgo/internal/plugins/hid"
 	hidregistry "github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
+	msdregistry "github.com/pikvm/pikvmgo/internal/plugins/msd/registry"
 )
 
 var goldenUpdate = flag.Bool("golden.update", false, "write actual Go responses to testdata/golden/_actual")
@@ -181,6 +182,8 @@ func goldenPluginOptions(section, name string) (config.Scheme, error) {
 		return hidregistry.Options(section, name)
 	case "atx":
 		return atxregistry.Options(section, name)
+	case "msd":
+		return msdregistry.Options(section, name)
 	default:
 		return nil, fmt.Errorf("unknown plugin %q/%q", section, name)
 	}

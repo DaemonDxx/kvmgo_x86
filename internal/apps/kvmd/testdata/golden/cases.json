@@ -110,6 +110,47 @@
           "path": "/atx/click?button=nope"
         },
         {
+          "name": "msd",
+          "method": "GET",
+          "path": "/msd"
+        },
+        {
+          "name": "msd-set-params",
+          "method": "POST",
+          "path": "/msd/set_params?image=test.img"
+        },
+        {
+          "name": "msd-set-connected",
+          "method": "POST",
+          "path": "/msd/set_connected?connected=1"
+        },
+        {
+          "name": "msd-remove",
+          "method": "POST",
+          "path": "/msd/remove?image=test.img"
+        },
+        {
+          "name": "msd-reset",
+          "method": "POST",
+          "path": "/msd/reset"
+        },
+        {
+          "name": "msd-bad-image",
+          "method": "POST",
+          "path": "/msd/remove?image=../bad"
+        },
+        {
+          "name": "msd-read",
+          "method": "GET",
+          "path": "/msd/read?image=test.img"
+        },
+        {
+          "name": "msd-write",
+          "method": "POST",
+          "path": "/msd/write?image=test.img",
+          "form": ""
+        },
+        {
           "name": "info-default",
           "method": "GET",
           "path": "/info"
@@ -234,6 +275,7 @@
           "hid",
           "hid_keymaps",
           "atx",
+          "msd",
           "info",
           "streamer",
           "clients"

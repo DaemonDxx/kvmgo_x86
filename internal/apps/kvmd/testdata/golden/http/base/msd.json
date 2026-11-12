@@ -1,0 +1,16 @@
+{
+    "body": {
+        "ok": true,
+        "result": {
+            "busy": false,
+            "drive": null,
+            "enabled": false,
+            "online": "<bool>",
+            "storage": null
+        }
+    },
+    "headers": {
+        "content-type": "application/json; charset=utf-8"
+    },
+    "status": 200
+}
