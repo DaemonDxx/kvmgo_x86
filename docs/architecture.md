@@ -25,13 +25,15 @@ pikvmgo/
 ├── internal/
 │   ├── htserver/             # HTTP + WebSocket сервер (Unix socket, SO_PASSCRED)
 │   ├── htclient/             # HTTP/WS-клиент для межпроцессного общения
+│   ├── kvmdclient/           # типизированный клиент API kvmd (auth/streamer/hid/atx/ws)
+│   ├── ustreamer/            # HTTP-клиент ustreamer (/state, /snapshot, /stream)
 │   ├── config/               # замена yamlconf: loader, merger, scheme, dump
 │   ├── validators/           # валидаторы значений
 │   ├── logging/              # log/slog + access-log формат
 │   ├── aioproc/              # запуск/логирование/остановка дочерних процессов
 │   ├── aiotools/             # notifier, фоновые задачи, shield
 │   ├── fsnotify/             # обёртка над github.com/fsnotify/fsnotify
-│   ├── keyboard/             # раскладки (генерация из keymap.csv), маппинги
+│   ├── keyboard/             # keymap/symmap, keysym-таблицы, маппинги evdev/AT1
 │   ├── mouse/                # диапазоны и дельты мыши
 │   ├── crypto/               # токены, пароли (bcrypt), TOTP
 │   ├── tools/                # утилиты, форматирование
@@ -84,6 +86,10 @@ cmd/kvmd
 
 Правило: `internal/htserver` не знает о подсистемах; `apps/kvmd` регистрирует
 обработчики и подсистемы через единый интерфейс.
+
+Сетевые демоны (`apps/ipmi`, `apps/media`, `apps/vnc`) используют не сырой
+`htclient`, а типизированные `internal/kvmdclient` и `internal/ustreamer`; это
+исключает дублирование HTTP-логики и парсинга кадров.
 
 ## 4. HTTP/WS-слой (`internal/htserver`)
 

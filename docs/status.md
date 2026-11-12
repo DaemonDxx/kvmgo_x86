@@ -5,14 +5,15 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 (`Params`, `Runner`, `Streamer`, HTTP API и stream-контроллер), снапшотера
 (`kvmd.snapshot`), ATX-подсистемы (тип `disabled`; `gpio` — только опции конфига),
 MSD-подсистемы (тип `disabled`; `otg` — только опции конфига), **Фазы 2** и
-начала **Фазы 3** (dispatcher подкоманд и утилиты `htpasswd`/`totp`/`override`).
+начала **Фазы 3** (dispatcher подкоманд и утилиты `htpasswd`/`totp`/`override`,
+общая клиентская база `kvmdclient`/`ustreamer`, keymap/symmap и TCP-утилиты).
 
 ## Что уже реализовано
 
 | Пакет / файл | Состояние |
 |---|---|
 | `cmd/kvmd` | dispatcher: основной демон и подкоманды `htpasswd`/`totp`/`override`; запуск через `kvmd-*` symlink тоже поддерживается |
-| `cmd/genkeymap` | генератор `internal/keyboard/mappings.go` из `keymap.csv` |
+| `cmd/genkeymap` | генератор `internal/keyboard/mappings.go` и `keysyms.go` из `keymap.csv`, `keysyms.csv` и `keysym_unicode.csv` |
 | `internal/apps/common` | общие config-флаги (`--main-config`, `--override-*`), разрешение конфига с `patch_raw`/`patch_dynamic` |
 | `internal/apps/htpasswd` | `kvmd-htpasswd`: `list`/`add`/`set`/`del`, атомарная запись файла, SSHA-512 |
 | `internal/apps/totp` | `kvmd-totp`: `init`/`show`/`del`, генерация секрета, otpauth-URI и ASCII QR |
@@ -21,7 +22,10 @@ MSD-подсистемы (тип `disabled`; `otg` — только опции �
 | `internal/validators` | базовые, пути, auth, сеть, железо, KVM, HID, ugpio, switch |
 | `internal/htserver` | Unix-сокет (+`SO_PASSCRED` на Linux), HTTP-роутинг, JSON-конверт, WS (текст/бинарь), heartbeat, broadcast, access-log в формате `aiohttp.AccessLogger` |
 | `internal/htclient` | HTTP/WS-клиент поверх Unix-сокетов: User-Agent, конверт ошибок, `GetResult`/`PostResult`, JSON-события и бинарные кадры |
-| `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, модификаторы |
+| `internal/kvmdclient` | типизированный клиент kvmd: `Auth.Check`, `Streamer.GetState`/`SetParams`, `Hid.GetKeymaps`/`Print`/`SetParams`, `Atx.GetState`/`SwitchPower`, `Switch.*`; WS-сессия и `op 1…5` |
+| `internal/ustreamer` | HTTP-клиент ustreamer: `/state`, `/snapshot`, `/stream` (`multipart/x-mixed-replace` JPEG), `TempError`/`PermError`, константы форматов |
+| `internal/network` | `GetListenHost`, TCP-сервер с graceful shutdown, лимитом клиентов, `TCP_NODELAY`/keepalive |
+| `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, `AT1_TO_EVDEV`, `X11_TO_AT1`, `KeysymNames`, модификаторы, парсер keymap-файлов и `Symmap`, `TextToKeyEvents` |
 | `internal/mouse` | диапазоны, кнопки, нормализация |
 | `internal/plugins/hid` | интерфейс `BaseHid`, общий `Base`: диапазоны мыши, джитглер, ignore-keys, squash дельт, poll/trigger состояния |
 | `internal/plugins/hid/ch9329` | `Chip`/`ChipConnection` (кадры `57 AB …`, checksum, LED/ошибки), `Keyboard`, `Mouse`, `Plugin` (горутина + очередь команд + backoff) |
@@ -162,6 +166,31 @@ HTTP/WS-обвязка:
 - флаг `Snapshoting()` удерживает `ustreamer` в stream-контроллере, пока
   снапшот в полёте;
 - собственного HTTP/WS API нет.
+
+### Клиентская база Фазы 3
+
+Реализованы общие пакеты, на которых будут построены IPMI, media и VNC:
+
+- `internal/kvmdclient` — типизированный клиент Unix-сокета kvmd. Повторяет
+  `kvmd/clients/kvmd.py`: `auth.check` (400/401/403 → `false`), `streamer`,
+  `hid` (включая `print` с `limit`/`keymap`), `atx` (409 → `false`), `switch`,
+  а также WS-сессию с `stream=0|1`, чтением событий и отправкой `op 1…5`
+  (клавиша, кнопка, абсолютное/относительное движение, колесо);
+- `internal/ustreamer` — HTTP-клиент ustreamer: `GET /state`, `GET /snapshot`,
+  `GET /stream?extra_headers=1` с разбором `multipart/x-mixed-replace` на JPEG-
+  кадры; ошибки разделены на временные (`StreamerTempError`) и постоянные
+  (`StreamerPermError`), есть константы `V4L2_PIX_FMT_*`;
+- `internal/keyboard` — порт `keyboard/keysym.py` и `keyboard/printer.py`:
+  `BuildSymmap`/`ParseSymmap`, `ResolveKeysym`, `KeysymForRune`, приоритет
+  записей файла раскладки над встроенным `X11_TO_AT1`, `addupper`, проверка
+  модификаторов, `TextToKeyEvents`. Таблицы `X11_TO_AT1`/`AT1_TO_EVDEV` и
+  keysym-таблицы генерируются `cmd/genkeymap`;
+- `internal/network` — `GetListenHost` (IPv6 `::` при доступности, иначе
+  `0.0.0.0`), TCP-сервер с `context`, graceful shutdown, лимитом клиентов и
+  опциями `TCP_NODELAY`/keepalive.
+
+Тесты: fake Unix-сокет для kvmd-клиента, fake ustreamer с multipart-потоком,
+unit-тесты парсера раскладок/keysym/printer и TCP-эхо.
 
 ### Логи
 
@@ -349,8 +378,9 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=
 - Динамические опции подмешиваются для `kvmd.hid` и `kvmd.auth`; для
   `otg`/`serial`/`spi`/`bt` используется общий набор HID-опций, а в рантайме
   поддерживается только `ch9329`.
-- `POST /hid/print` использует минимальную встроенную US-раскладку, а не полный
-  X11-keymap из `keymap.csv`/файла раскладки.
+- `POST /hid/print` теперь использует полноценный `Symmap`: парсер файла
+  раскладки, `Shift`/`AltGr`, встроенный `X11_TO_AT1` и Unicode→keysym. Кэш
+  раскладок — по `mtime`/размеру, до 10 файлов, как в Python.
 - `info/fan` пока не подключается к `kvmd-fan.sock`: всегда `monitored=false`,
   `state=null` (`htclient` уже готов, подключение клиента — следующий шаг).
 - `info/extras` не читает systemd-статус: при наличии `daemon` выставляет

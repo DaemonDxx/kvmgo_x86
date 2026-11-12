@@ -111,6 +111,8 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 
 ## Фаза 3 — Сопутствующие демоны (P1)
 
+- [x] Общая база: `internal/kvmdclient`, `internal/ustreamer` (HTTP), keymap/symmap,
+  `internal/network` (TCP-сервер, `GetListenHost`).
 - [ ] `internal/apps/vnc` — RFB-сервер (шифрование, кодировки, рендер, шрифты).
 - [ ] `internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL).
 - [ ] `internal/apps/media` — memsink + HTTP/WS.
