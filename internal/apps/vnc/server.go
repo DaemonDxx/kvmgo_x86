@@ -33,8 +33,14 @@ func (a *App) handleClient(ctx context.Context, conn *net.TCPConn) error {
 		return fmt.Errorf("can't check kvmd auth mode: %w", err)
 	}
 
-	security := rfb.SecurityOptions{NoneAllowed: noneAllowed}
+	security := rfb.SecurityOptions{
+		NoneAllowed: noneAllowed,
+		VeNCrypt:    a.config.VeNCryptEnabled,
+	}
 	if !noneAllowed {
+		security.UserPass = func(user, passwd string) (bool, error) {
+			return a.kvmd.Auth.Check(ctx, user, passwd)
+		}
 		check, err := vncAuthFunc(a.config.VNCAuthEnabled, a.config.VNCAuthFile)
 		if err != nil {
 			logger.Error("can't load VNCAuth passwords", "err", err)

@@ -34,6 +34,8 @@ type VNCAuthFunc func(challenge, response []byte) (bool, error)
 type SecurityOptions struct {
 	NoneAllowed bool
 	VNCAuth     VNCAuthFunc
+	VeNCrypt    bool
+	UserPass    UserPassFunc
 	Rand        io.Reader
 }
 
@@ -44,8 +46,11 @@ func (s SecurityOptions) random() io.Reader {
 	return rand.Reader
 }
 
-func (s SecurityOptions) types() []uint8 {
-	types := make([]uint8, 0, 2)
+func (s SecurityOptions) types(version Version) []uint8 {
+	types := make([]uint8, 0, 3)
+	if version > Version33 && s.vencryptAvailable() {
+		types = append(types, SecurityVeNCrypt)
+	}
 	if s.NoneAllowed {
 		types = append(types, SecurityNone)
 	}

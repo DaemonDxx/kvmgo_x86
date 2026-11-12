@@ -7,8 +7,8 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`), streamer'а
 MSD-подсистемы (тип `disabled`; `otg` — только опции конфига), **Фазы 2** и
 начала **Фазы 3** (dispatcher подкоманд и утилиты `htpasswd`/`totp`/`override`,
 общая клиентская база `kvmdclient`/`ustreamer`, keymap/symmap, TCP-утилиты,
-media-демон с memsink и VNC-демон, этап B1: RFB handshake, None/VNCAuth и
-чёрный Raw-кадр).
+media-демон с memsink и VNC-демон, этапы B1–B2: RFB handshake,
+None/VNCAuth и VeNCrypt без TLS).
 
 ## Что уже реализовано
 
@@ -28,8 +28,8 @@ media-демон с memsink и VNC-демон, этап B1: RFB handshake, None/
 | `internal/ustreamer` | HTTP-клиент ustreamer: `/state`, `/snapshot`, `/stream` (`multipart/x-mixed-replace` JPEG), `TempError`/`PermError`, константы форматов |
 | `internal/ustreamer/memsink` | клиент `us_memsink_shared_s` (version 11): точный layout, `shm_open`/`mmap`/`flock`, `WaitFrame`, `wants.key`, `drop_same_frames`, x87/binary128 `long double` |
 | `internal/apps/media` | `kvmd-media`: HTTP `GET /`, WS `/ws` в pure/обычном режиме, fanout кадров из memsink, очередь 32 кадра и запрос keyframe |
-| `internal/apps/vnc` | `kvmd-vnc` (этап B1): TCP-сервер, None/VNCAuth, RFB 3.3/3.5/3.7/3.8, ServerInit, минимальный main loop с чёрным Raw-кадром |
-| `internal/apps/vnc/rfb` | протокол RFB: версии, security types, ServerInit/pixel format, разбор сообщений клиента, Raw-обновление |
+| `internal/apps/vnc` | `kvmd-vnc` (этапы B1–B2): TCP-сервер, None/VNCAuth, VeNCrypt без TLS, RFB 3.3/3.5/3.7/3.8, ServerInit, минимальный main loop с чёрным Raw-кадром |
+| `internal/apps/vnc/rfb` | протокол RFB: версии, security types, VeNCrypt (None/Plain/VNCAuth), ServerInit/pixel format, разбор сообщений клиента, Raw-обновление |
 | `internal/network` | `GetListenHost`, TCP-сервер с graceful shutdown, лимитом клиентов, `TCP_NODELAY`/keepalive |
 | `internal/keyboard` | `KEYMAP`, `WEB_TO_EVDEV`, `EvdevNames`, `AT1_TO_EVDEV`, `X11_TO_AT1`, `KeysymNames`, модификаторы, парсер keymap-файлов и `Symmap`, `TextToKeyEvents` |
 | `internal/mouse` | диапазоны, кнопки, нормализация |
@@ -251,7 +251,7 @@ kvmd-media --run          # или kvmd media --run
 
 ### VNC
 
-Реализован `internal/apps/vnc` + подкоманда `kvmd vnc`/`kvmd-vnc` (этап B1):
+Реализован `internal/apps/vnc` + подкоманда `kvmd vnc`/`kvmd-vnc` (этапы B1–B2):
 
 - TCP-сервер из `internal/network`: `vnc.server.host/port/max_clients/no_delay`
   и keepalive (`idle`/`interval`/`count` через `SetKeepAliveConfig`);
@@ -263,6 +263,13 @@ kvmd-media --run          # или kvmd media --run
   - `VNCAuth` — если `vnc.auth.vncauth.enabled`; пароли читаются из
     `vnc.auth.vncauth.file` (поддерживается старый формат `passwd -> note`),
     проверка выполняется DES-challenge без обращения к kvmd;
+  - `VeNCrypt` (0.2) — если `vnc.auth.vencrypt.enabled`:
+    - `VeNCrypt/None` — при выключенной авторизации kvmd;
+    - `VeNCrypt/Plain` — user/password через `kvmdclient.Auth.Check`;
+    - `VeNCrypt/VNCAuth` — DES-challenge по файлу VNCAuth;
+- матрица типов как в Python: при выключенной авторизации kvmd предлагаются
+  только None-варианты (`None`, `VeNCrypt/None`), при включённой — `VNCAuth`
+  и/или `VeNCrypt/Plain`/`VeNCrypt/VNCAuth`;
 - для RFB 3.3 None не отправляется `SecurityResult` (по спецификации), для
   VNCAuth — отправляется; reason при отказе пишется только в 3.8+;
 - `ServerInit`: 800×600, 32bpp TrueColor, имя `PiKVM`;
@@ -270,12 +277,13 @@ kvmd-media --run          # или kvmd media --run
   `KeyEvent`, `PointerEvent`, `ClientCutText`; на запрос кадра отдаётся один
   чёрный Raw-прямоугольник в запрошенном размере (пока без видео/рендера).
 
-Тесты: unit RFB (версии 3.3/3.5/3.7/3.8, security types, ServerInit, Raw),
-DES golden-вектор, разбор сообщений и интеграционные тесты с fake kvmd
-Unix-сокетом (None/VNCAuth, отказ, 3.3, чёрный кадр).
+Тесты: unit RFB (версии 3.3/3.5/3.7/3.8, security types, VeNCrypt 0.2,
+ServerInit, Raw), DES golden-вектор, разбор сообщений и интеграционные тесты с
+fake kvmd Unix-сокетом (None/VNCAuth, VeNCrypt None/Plain/VNCAuth, отказы,
+3.3, чёрный кадр).
 
-Ограничения этапа: VeNCrypt и TLS (`vnc.server.tls.*`) ещё не реализованы;
-HID/клавиатура/мышь и реальный видеопоток появятся на следующих этапах.
+Ограничения этапа: TLS (`vnc.server.tls.*`) ещё не реализован; HID/клавиатура/
+мышь и реальный видеопоток появятся на следующих этапах.
 
 ### Логи
 
@@ -356,8 +364,8 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/apps/ipmi` — RMCP/RMCP+.
-- `internal/apps/vnc` — этапы B2/B3: VeNCrypt, TLS и реальный прокси HID/видео
-  (этап B1 уже реализован).
+- `internal/apps/vnc` — этап B3 (TLS) и реальный прокси HID/видео
+  (этапы B1–B2 уже реализованы).
 - `oled`, `watchdog`, `localhid`.
 - `edidconf`, `ngxmkconf`, `swapfiles`.
 

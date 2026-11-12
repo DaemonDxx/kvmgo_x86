@@ -39,7 +39,9 @@ func startFakeKVMD(t *testing.T, authDisabled bool) string {
 			http.NotFound(w, r)
 			return
 		}
-		if authDisabled {
+		user := r.Header.Get("X-KVMD-User")
+		passwd := r.Header.Get("X-KVMD-Passwd")
+		if authDisabled || (user == "admin" && passwd == "secret") {
 			w.WriteHeader(http.StatusOK)
 		} else {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -69,7 +71,7 @@ func kvmdTestConfig(kvmdSock string, authDisabled bool) map[string]any {
 	}
 }
 
-func testConfig(t *testing.T, kvmdSock string, authDisabled, vncAuthEnabled bool, vncPassFile string) *config.Section {
+func testConfig(t *testing.T, kvmdSock string, authDisabled, vncAuthEnabled, vencryptEnabled bool, vncPassFile string) *config.Section {
 	t.Helper()
 	main := kvmdTestConfig(kvmdSock, authDisabled)
 	vncauth := map[string]any{"enabled": vncAuthEnabled}
@@ -78,7 +80,10 @@ func testConfig(t *testing.T, kvmdSock string, authDisabled, vncAuthEnabled bool
 	}
 	main["vnc"] = map[string]any{
 		"server": map[string]any{"host": "127.0.0.1", "port": 5900},
-		"auth":   map[string]any{"vncauth": vncauth},
+		"auth": map[string]any{
+			"vncauth":  vncauth,
+			"vencrypt": map[string]any{"enabled": vencryptEnabled},
+		},
 	}
 	cfg, err := config.Make(main, map[string]any{}, config.MakeScheme())
 	if err != nil {
@@ -181,6 +186,70 @@ func readServerInit(t *testing.T, conn net.Conn) rfb.ServerInit {
 	return init
 }
 
+func writeUint32(t *testing.T, conn net.Conn, value uint32) {
+	t.Helper()
+	var raw [4]byte
+	binary.BigEndian.PutUint32(raw[:], value)
+	if _, err := conn.Write(raw[:]); err != nil {
+		t.Fatalf("write uint32: %v", err)
+	}
+}
+
+func containsUint32(values []uint32, value uint32) bool {
+	for _, item := range values {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}
+
+// negotiateVeNCrypt performs the version exchange and returns the advertised
+// VeNCrypt auth types.
+func negotiateVeNCrypt(t *testing.T, conn net.Conn) []uint32 {
+	t.Helper()
+	if _, err := conn.Write([]byte{rfb.SecurityVeNCrypt}); err != nil {
+		t.Fatalf("select VeNCrypt: %v", err)
+	}
+	version := readFull(t, conn, 2)
+	if version[0] != 0 || version[1] != 2 {
+		t.Fatalf("VeNCrypt server version = %d.%d", version[0], version[1])
+	}
+	if _, err := conn.Write([]byte{0, 2}); err != nil {
+		t.Fatalf("write VeNCrypt version: %v", err)
+	}
+	if ack := readFull(t, conn, 1)[0]; ack != 0 {
+		t.Fatalf("VeNCrypt version ack = %d", ack)
+	}
+	count := int(readFull(t, conn, 1)[0])
+	types := make([]uint32, count)
+	for i := range types {
+		types[i] = readUint32(t, conn)
+	}
+	return types
+}
+
+func selectVeNCryptType(t *testing.T, conn net.Conn, types []uint32, selected uint32) {
+	t.Helper()
+	if !containsUint32(types, selected) {
+		t.Fatalf("VeNCrypt auth type %d is not offered: %v", selected, types)
+	}
+	writeUint32(t, conn, selected)
+}
+
+func writeVeNCryptPlain(t *testing.T, conn net.Conn, user, passwd string) {
+	t.Helper()
+	var lengths [8]byte
+	binary.BigEndian.PutUint32(lengths[0:], uint32(len(user)))
+	binary.BigEndian.PutUint32(lengths[4:], uint32(len(passwd)))
+	if _, err := conn.Write(lengths[:]); err != nil {
+		t.Fatalf("write credential lengths: %v", err)
+	}
+	if _, err := conn.Write([]byte(user + passwd)); err != nil {
+		t.Fatalf("write credentials: %v", err)
+	}
+}
+
 func expectBlackRaw(t *testing.T, conn net.Conn, width, height uint16) {
 	t.Helper()
 	header := readFull(t, conn, 16)
@@ -208,7 +277,7 @@ func expectBlackRaw(t *testing.T, conn net.Conn, width, height uint16) {
 }
 
 func TestNoneAuthWhenKVMDIsDisabled(t *testing.T) {
-	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, true), true, false, ""))
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, true), true, false, false, ""))
 	conn := dialRFB(t, appAddr)
 
 	expectServerVersion(t, conn)
@@ -240,7 +309,7 @@ func TestNoneIsNotOfferedWhenKVMDAuthIsEnabled(t *testing.T) {
 	if err := os.WriteFile(passFile, []byte("secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, passFile))
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, false, passFile))
 	conn := dialRFB(t, appAddr)
 
 	expectServerVersion(t, conn)
@@ -256,7 +325,7 @@ func TestVNCAuthSuccess(t *testing.T) {
 	if err := os.WriteFile(passFile, []byte("secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, passFile))
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, false, passFile))
 	conn := dialRFB(t, appAddr)
 
 	expectServerVersion(t, conn)
@@ -290,7 +359,7 @@ func TestVNCAuthFailure(t *testing.T) {
 	if err := os.WriteFile(passFile, []byte("secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, passFile))
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, false, passFile))
 	conn := dialRFB(t, appAddr)
 
 	expectServerVersion(t, conn)
@@ -319,7 +388,7 @@ func TestVNCAuthRFB33(t *testing.T) {
 	if err := os.WriteFile(passFile, []byte("secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, passFile))
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, false, passFile))
 	conn := dialRFB(t, appAddr)
 
 	expectServerVersion(t, conn)
@@ -343,7 +412,7 @@ func TestVNCAuthRFB33(t *testing.T) {
 }
 
 func TestFramebufferUpdateIsBlackRaw(t *testing.T) {
-	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, true), true, false, ""))
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, true), true, false, false, ""))
 	conn := dialRFB(t, appAddr)
 
 	expectServerVersion(t, conn)
@@ -401,7 +470,7 @@ func TestFramebufferUpdateIsBlackRaw(t *testing.T) {
 }
 
 func TestNoSecurityTypes(t *testing.T) {
-	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, false, ""))
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, false, false, ""))
 	conn := dialRFB(t, appAddr)
 
 	expectServerVersion(t, conn)
@@ -411,6 +480,114 @@ func TestNoSecurityTypes(t *testing.T) {
 	}
 	if reason := readReason(t, conn); reason == "" {
 		t.Fatal("empty reason")
+	}
+}
+
+func TestVeNCryptNoneWhenKVMDIsDisabled(t *testing.T) {
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, true), true, false, true, ""))
+	conn := dialRFB(t, appAddr)
+
+	expectServerVersion(t, conn)
+	writeClientVersion(t, conn, "RFB 003.008\n")
+	types := readSecurityTypes(t, conn)
+	if len(types) != 2 || types[0] != rfb.SecurityVeNCrypt || types[1] != rfb.SecurityNone {
+		t.Fatalf("security types = %v, want [VeNCrypt None]", types)
+	}
+	inner := negotiateVeNCrypt(t, conn)
+	if len(inner) != 1 || inner[0] != rfb.VeNCryptNone {
+		t.Fatalf("VeNCrypt auth types = %v, want [None]", inner)
+	}
+	selectVeNCryptType(t, conn, inner, rfb.VeNCryptNone)
+	if got := readUint32(t, conn); got != 0 {
+		t.Fatalf("security result = %d", got)
+	}
+	if _, err := conn.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if init := readServerInit(t, conn); init.Name != "PiKVM" {
+		t.Fatalf("ServerInit = %+v", init)
+	}
+}
+
+func TestVeNCryptPlainSuccess(t *testing.T) {
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, false, true, ""))
+	conn := dialRFB(t, appAddr)
+
+	expectServerVersion(t, conn)
+	writeClientVersion(t, conn, "RFB 003.008\n")
+	types := readSecurityTypes(t, conn)
+	if len(types) != 1 || types[0] != rfb.SecurityVeNCrypt {
+		t.Fatalf("security types = %v, want [VeNCrypt]", types)
+	}
+	inner := negotiateVeNCrypt(t, conn)
+	if len(inner) != 1 || inner[0] != rfb.VeNCryptPlain {
+		t.Fatalf("VeNCrypt auth types = %v, want [Plain]", inner)
+	}
+	selectVeNCryptType(t, conn, inner, rfb.VeNCryptPlain)
+	writeVeNCryptPlain(t, conn, "admin", "secret")
+	if got := readUint32(t, conn); got != 0 {
+		t.Fatalf("security result = %d", got)
+	}
+	if _, err := conn.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if init := readServerInit(t, conn); init.Name != "PiKVM" {
+		t.Fatalf("ServerInit = %+v", init)
+	}
+}
+
+func TestVeNCryptPlainFailure(t *testing.T) {
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, false, true, ""))
+	conn := dialRFB(t, appAddr)
+
+	expectServerVersion(t, conn)
+	writeClientVersion(t, conn, "RFB 003.008\n")
+	types := readSecurityTypes(t, conn)
+	if len(types) != 1 || types[0] != rfb.SecurityVeNCrypt {
+		t.Fatalf("security types = %v", types)
+	}
+	inner := negotiateVeNCrypt(t, conn)
+	selectVeNCryptType(t, conn, inner, rfb.VeNCryptPlain)
+	writeVeNCryptPlain(t, conn, "admin", "bad")
+	if got := readUint32(t, conn); got != 1 {
+		t.Fatalf("security result = %d", got)
+	}
+	if reason := readReason(t, conn); reason != "Invalid username or password" {
+		t.Fatalf("reason = %q", reason)
+	}
+}
+
+func TestVeNCryptVNCAuth(t *testing.T) {
+	passFile := filepath.Join(t.TempDir(), "vncpasswd")
+	if err := os.WriteFile(passFile, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	appAddr := startTestApp(t, testConfig(t, startFakeKVMD(t, false), false, true, true, passFile))
+	conn := dialRFB(t, appAddr)
+
+	expectServerVersion(t, conn)
+	writeClientVersion(t, conn, "RFB 003.008\n")
+	types := readSecurityTypes(t, conn)
+	if len(types) != 2 || types[0] != rfb.SecurityVeNCrypt || types[1] != rfb.SecurityVNCAuth {
+		t.Fatalf("security types = %v, want [VeNCrypt VNCAuth]", types)
+	}
+	inner := negotiateVeNCrypt(t, conn)
+	if len(inner) != 2 || inner[0] != rfb.VeNCryptPlain || inner[1] != rfb.VeNCryptVNCAuth {
+		t.Fatalf("VeNCrypt auth types = %v, want [Plain VNCAuth]", inner)
+	}
+	selectVeNCryptType(t, conn, inner, rfb.VeNCryptVNCAuth)
+	challenge := readFull(t, conn, 16)
+	if _, err := conn.Write(encryptChallenge(challenge, []byte("secret"))); err != nil {
+		t.Fatal(err)
+	}
+	if got := readUint32(t, conn); got != 0 {
+		t.Fatalf("security result = %d", got)
+	}
+	if _, err := conn.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if init := readServerInit(t, conn); init.Name != "PiKVM" {
+		t.Fatalf("ServerInit = %+v", init)
 	}
 }
 

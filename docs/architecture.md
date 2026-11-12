@@ -136,19 +136,25 @@ POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
 `internal/network` с `TCP_NODELAY` и keepalive (`idle`/`interval`/`count`).
 
 - `internal/apps/vnc/rfb` — чистый протокол RFB без зависимостей от kvmd:
-  версии 3.3/3.5/3.7/3.8, security types (`None`, `VNCAuth`, далее VeNCrypt),
+  версии 3.3/3.5/3.7/3.8, security types (`None`, `VNCAuth`, `VeNCrypt`),
   `SecurityResult`/reason, `ServerInit`/pixel format, разбор клиентских
   сообщений и запись Raw-обновлений. Сетевой слой и аутентификация передаются
   через колбэки/опции, поэтому протокол тестируется на `bytes.Buffer`/`net.Pipe`.
 - `internal/apps/vnc` — конфиг `vnc.*`, жизненный цикл сервера, проверка режима
-  kvmd (`Auth.Check("", "")`), чтение файла VNCAuth и DES-challenge.
+  kvmd (`Auth.Check("", "")`), чтение файла VNCAuth и DES-challenge. Для
+  VeNCrypt/Plain callback `UserPass` вызывает `Auth.Check(user, passwd)`.
+- VeNCrypt 0.2: версия, список внутренних auth types и выбор клиента.
+  При выключенной авторизации kvmd внутри VeNCrypt доступен только
+  `VeNCrypt/None`; при включённой — `Plain` и, если настроен файл паролей,
+  `VNCAuth`. Внешние TLS-типы появятся в B3.
 - При выключенной авторизации kvmd предлагается `None`; при включённой —
-  только `VNCAuth` (если задан файл паролей). Для RFB 3.3 None не сопровождается
-  `SecurityResult` — это осознанное отличие от Python-сервера, соответствующее
-  спецификации.
-- Этап B1 отвечает на запрос кадра одним чёрным Raw-прямоугольником; реальные
-  кадры ustreamer и HID-события подключаются на следующих этапах. VeNCrypt/TLS
-  будут добавлены в `rfb` с `crypto/tls` поверх уже принятого соединения.
+  только `VNCAuth`/`VeNCrypt` (если задан файл паролей или разрешён Plain).
+  Для RFB 3.3 None не сопровождается `SecurityResult` — это осознанное отличие
+  от Python-сервера, соответствующее спецификации.
+- Этапы B1–B2 отвечают на запрос кадра одним чёрным Raw-прямоугольником;
+  реальные кадры ustreamer и HID-события подключаются на следующих этапах.
+  TLS/X509-варианты VeNCrypt будут добавлены в B3 с `crypto/tls` поверх уже
+  принятого соединения.
 
 ## 5. Конкурентность
 

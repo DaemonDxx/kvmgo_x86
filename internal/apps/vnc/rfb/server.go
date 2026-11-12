@@ -85,7 +85,7 @@ func (s *Server) Handshake(ctx context.Context) error {
 	}
 	s.version = version
 
-	types := s.opts.Security.types()
+	types := s.opts.Security.types(version)
 	if len(types) == 0 {
 		reason := "The client uses a very old protocol 3.3 and VNCAuth or NoneAuth is disabled"
 		if err := writeSecurityTypesFailure(s.rw, version, reason); err != nil {
@@ -124,6 +124,14 @@ func (s *Server) Handshake(ctx context.Context) error {
 			return err
 		}
 		if err := writeSecurityResult(s.rw, version, allow, "Invalid password"); err != nil {
+			return err
+		}
+		if !allow {
+			return ErrAuthFailed
+		}
+	case SecurityVeNCrypt:
+		allow, err := vencryptHandshake(s.rw, version, s.opts.Security)
+		if err != nil {
 			return err
 		}
 		if !allow {

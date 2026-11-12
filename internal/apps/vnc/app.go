@@ -33,8 +33,9 @@ type Config struct {
 	KeepAliveInterval time.Duration
 	KeepAliveCount    int
 
-	VNCAuthEnabled bool
-	VNCAuthFile    string
+	VNCAuthEnabled  bool
+	VNCAuthFile     string
+	VeNCryptEnabled bool
 }
 
 // App is the VNC daemon.
@@ -77,6 +78,9 @@ func New(cfg *config.Section, logger *slog.Logger) (*App, error) {
 		if vncauthCfg := authCfg.Section("vncauth"); vncauthCfg != nil {
 			appConfig.VNCAuthEnabled = vncauthCfg.Bool("enabled")
 			appConfig.VNCAuthFile = vncauthCfg.String("file")
+		}
+		if vencryptCfg := authCfg.Section("vencrypt"); vencryptCfg != nil {
+			appConfig.VeNCryptEnabled = vencryptCfg.Bool("enabled")
 		}
 	}
 
