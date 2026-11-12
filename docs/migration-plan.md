@@ -19,7 +19,7 @@
   - [x] глубокое слияние (`merger`), схема `Option`/`Section`, `unpack_as`;
   - [x] валидаторы (`internal/validators`), тип hint'ов `HEX`/`OCT`/`INLINED_ITEMS`;
   - [x] `patch_raw` (legacy-миграции: `wol`, `otg`, `otgnet`, `streamer`, `gpio.pulse`);
-  - [x] `patch_dynamic` для `kvmd.hid` (`ch9329`), `kvmd.atx` (опции `disabled`/`gpio`), `kvmd.msd` (опции `disabled`/`otg`) и `kvmd.auth`; [ ] для `gpio`;
+  - [x] `patch_dynamic` для `kvmd.hid` (`ch9329`), `kvmd.atx` (опции `disabled`/`gpio`), `kvmd.msd` (опции `disabled`/`otg`) и `kvmd.auth` (`gpio` — вне scope);
   - [x] dump-режим `-m` / `-M`.
 - [x] `internal/htserver`:
   - [x] Unix-сокет + `SO_PASSCRED` (на Linux), `chmod`, удаление старого сокета;
@@ -49,21 +49,21 @@ ping (покрыто `internal/htserver/htserver_test.go`).
 - [x] `internal/plugins/hid`:
   - [x] `BaseHid` (интерфейс, состояние, джитглер, события);
   - [x] **`ch9329`** — протокол UART→USB-HID (см. [hid-protocol.md](hid-protocol.md));
-  - [ ] `serial` (`_mcu` протокол) — как запасной/совместимый;
+  - [ ] ~~`serial` (`_mcu` протокол)~~ — **вне scope** (не требуется);
   - [ ] `otg`/`bt`/`spi` — заглушки/за build-тегами (P2).
 - [x] `internal/plugins/atx` — интерфейс `BaseAtx`, тип `disabled`, опции `gpio`;
-  [ ] реальные GPIO-реле (libgpiod/aiogp, `AioExclusiveRegion`).
+  [ ] ~~реальные GPIO-реле (libgpiod/aiogp, `AioExclusiveRegion`)~~ — **вне scope**.
 - [x] `internal/plugins/msd` — интерфейс `BaseMsd`, reader/writer-абстракции,
   тип `disabled`, опции `otg`; [ ] реальное OTG-хранилище и стриминг образов.
 - [x] `internal/plugins/auth` — `htpasswd` (LDAP salted SHA, `$6$`/`$5$`/`$apr1$`) и `forbidden`;
-  [ ] внешние бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`.
+  [ ] ~~внешние бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`~~ — **вне scope**.
 - [x] `internal/apps/kvmd` — каркас демона и HID-подсистема:
   - [x] `AuthManager` (login/logout, токены, expire/extend, USC, TOTP, `force_users`);
   - [x] `InfoManager` (system/auth/meta/extras/health/uptime/node/fan, legacy `hw`);
   - [x] `Streamer` — `Params`, `Runner` (запуск/рестарт/остановка `ustreamer`),
     `/state`, snapshot/preview, `TriggerState`/`PollState` и stream-контроллер;
   - [x] HTTP/WS-хендлеры `/hid*`, `/info`, `/ws`, `/streamer*`, `/auth/*`,
-    `/atx*` и `/msd*` (тип `disabled`); [ ] `/gpio*`.
+    `/atx*` и `/msd*` (тип `disabled`); `/gpio*` — **вне scope**.
 - [x] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
 - [x] Golden-тесты совместимости против Python-демона — срез №1 (HID/auth/info/streamer,
   HTTP+WS), см. `internal/apps/kvmd/testdata/golden`; полный паритет — в Фазе 2.
@@ -78,20 +78,22 @@ CH9329, видит состояние стрима и HID.
 stream-контроллер, WS `streamer`/`clients`), ATX-подсистема (тип `disabled`,
 `/atx*`, WS `atx`; `gpio` — только опции конфига) и MSD-подсистема (тип
 `disabled`, `/msd*`, WS `msd`; `otg` — только опции конфига) реализованы и
-покрыты unit/integration-тестами; остальные подсистемы Фазы 1 ещё в работе.
+покрыты unit/integration-тестами. Оставшиеся пункты Фазы 1 — MSD `otg` и HID
+`otg`/`bt`/`spi` — в текущий x86-срез не входят; остальное помечено как
+**вне scope**.
 
 ---
 
 ## Фаза 2 — Полный функционал kvmd (P1)
 
 - [ ] `internal/plugins/msd` — OTG (build-tag) / `disabled` (x86 по умолчанию).
-- [ ] `internal/plugins/ugpio` — все 20+ драйверов.
+- [ ] ~~`internal/plugins/ugpio` — все 20+ драйверов~~ — **вне scope** (подсистема `/gpio*` не требуется).
 - [ ] `internal/apps/kvmd`:
   - [ ] `logreader`, `alerts`, `snapshoter`; (`switch` — вне scope, см. ниже);
   - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`);
   - [ ] `api/export` (Prometheus metrics);
   - [ ] `api/redfish` (root/atx/msd).
-- [ ] Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime` (`forbidden` уже есть).
+- [ ] ~~Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime`~~ — **вне scope** (`forbidden` уже есть).
 - [ ] Раздел `/streamer/ocr` и `kvmd.ocr` — **исключены** (ADR-006).
 
 **Готово, когда:** достигнут паритет REST+WS API с Python-версией (кроме OCR и
@@ -144,6 +146,15 @@ stream-контроллер, WS `streamer`/`clients`), ATX-подсистема 
 - **`/switch`** — KVM-свитч (`apps/kvmd/switch/*`: chain/device/proto/state/storage,
   EDID и цвета портов) и связанные с ним API/UI. Многопортовый свитч не нужен.
 - `kvmd-update-switch` и прочие утилиты управления свитчем.
+- **`/gpio*` (ugpio)** — `UserGpio` и все драйверы (`gpio`, `wol`, `ipmi`, `amt`,
+  `hidrelay`, сетевые/USB-реле, `hue`, `servo`, `pwm`, `cmd`, `noop` и т.д.);
+  вместе с `patch_dynamic` для `kvmd.gpio`. Универсальная панель кнопок/индикаторов
+  в этом проекте не нужна.
+- **HID `serial` (`_mcu`)** — запасной serial→HID-бэкенд не требуется.
+- **ATX `gpio`** — реальное реле питания (libgpiod/aiogp, `AioExclusiveRegion`,
+  `AioReader`); остаются только тип `disabled` и опции конфига для дампа.
+- **Внешние auth-бэкенды** `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
+  `htpasswd` и `forbidden`.
 
 ---
 
