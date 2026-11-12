@@ -362,9 +362,11 @@ func WriteError(c *gin.Context, err error) {
 	}
 	name := ErrorName(err)
 	data, _ := json.MarshalIndent(map[string]any{
-		"ok":        false,
-		"error":     name,
-		"error_msg": err.Error(),
+		"ok": false,
+		"result": map[string]any{
+			"error":     name,
+			"error_msg": err.Error(),
+		},
 	}, "", "    ")
 	c.Data(status, "application/json; charset=utf-8", data)
 }

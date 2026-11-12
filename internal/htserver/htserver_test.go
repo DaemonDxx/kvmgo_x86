@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -129,6 +131,38 @@ func TestServerWS(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("server did not stop")
+	}
+}
+
+func TestWriteErrorEnvelope(t *testing.T) {
+	gin.SetMode(gin.ReleaseMode)
+	engine := gin.New()
+	engine.GET("/fail", func(c *gin.Context) {
+		WriteError(c, NewHTTPError("boom", http.StatusTeapot))
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/fail", nil)
+	engine.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusTeapot {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTeapot)
+	}
+	var envelope struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Error    string `json:"error"`
+			ErrorMsg string `json:"error_msg"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("unmarshal error envelope: %v (%s)", err, rec.Body.String())
+	}
+	if envelope.OK {
+		t.Fatal("error envelope must have ok=false")
+	}
+	if envelope.Result.Error != "HTTPError" || envelope.Result.ErrorMsg != "boom" {
+		t.Fatalf("unexpected error envelope: %s", rec.Body.String())
 	}
 }
 
