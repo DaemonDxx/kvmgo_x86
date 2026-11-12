@@ -62,7 +62,8 @@ ping (покрыто `internal/htserver/htserver_test.go`).
   - [x] HTTP/WS-хендлеры `/hid*`, `/info`, `/ws`, `/streamer*` и `/auth/*`;
     [ ] `/atx*`, `/msd*`, `/gpio*`, `/switch*`.
 - [x] Бинарный WS-протокол ввода (`op` 0–5) — байт-в-байт.
-- [ ] Golden-тесты совместимости против Python-демона.
+- [x] Golden-тесты совместимости против Python-демона — срез №1 (HID/auth/info/streamer,
+  HTTP+WS), см. `internal/apps/kvmd/testdata/golden`; полный паритет — в Фазе 2.
 
 **Готово, когда:** существующий фронтенд подключается, вводит клавиши/мышь через
 CH9329, видит состояние стрима и HID.

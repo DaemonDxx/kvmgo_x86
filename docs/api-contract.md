@@ -22,15 +22,21 @@
 }
 ```
 
-Ошибка:
+Ошибка (Python `make_json_exception` передаёт словарь в
+`make_json_response`, поэтому ошибка тоже лежит в `result`):
 
 ```json
 {
     "ok": false,
-    "error": "OperationError",
-    "error_msg": "текст ошибки"
+    "result": {
+        "error": "OperationError",
+        "error_msg": "текст ошибки"
+    }
 }
 ```
+
+Неизвестный маршрут обрабатывается aiohttp и возвращает `404` с
+`content-type: text/plain; charset=utf-8` и телом `404: Not Found`.
 
 Особенности, которые надо сохранить:
 - JSON сериализуется с **сортировкой ключей** и отступом 4 (как `json.dumps(..., sort_keys=True, indent=4)`).
@@ -261,3 +267,6 @@ WebSocket:
 3. Бинарный WS-ввод принимается в тех же форматах (`op 1–5`).
 4. Broadcast-события имеют те же `event_type` и структуру `event`.
 5. Публичные/приватные пути совпадают (в т.ч. `allow_usc`).
+
+Реализация среза №1 этих критериев: golden-тесты
+`internal/apps/kvmd/testdata/golden` (см. README рядом с эталонами).

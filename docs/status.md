@@ -23,6 +23,7 @@ info-слоя (`InfoManager`, `GET /info`, WS `info`) и streamer'а
 | `internal/apps/kvmd` | каркас демона: `/ws`, HID HTTP/WS API, `/auth/*`, `/info`, `/streamer*`, `AuthManager`, stream-контроллер, broadcast `hid`/`info`/`streamer`/`clients`, poll состояния |
 | `internal/apps/kvmd/info` | `InfoManager` и субменеджеры `system`, `auth`, `meta`, `extras`, `health`, `uptime`, `node`, `fan`; legacy-агрегация `hw` |
 | `internal/apps/kvmd/streamer` | `Params`, `Runner` и ядро `Streamer`: параметры/лимиты/features, запуск и супервизия `ustreamer`, `/state`, snapshot/preview, `TriggerState`/`PollState` |
+| `internal/apps/kvmd/testdata/golden` | golden-срез №1: эталоны Python (`http/*.json`, `ws/*.json`), capture-харнесс в Docker, `golden_test.go` (build tag `golden`) |
 | `internal/tools`, `internal/env`, `internal/logging`, `internal/aioproc`, `internal/aiotools` | базовые утилиты |
 | `internal/version` | версия `4.234` |
 | `docs/` | проектная документация |
@@ -97,6 +98,23 @@ HTTP/WS-обвязка:
   или `kvmd.streamer.forever`, останавливает после ухода клиентов, применяет
   `set_params` и делает рестарт по `/streamer/reset`.
 
+### Golden-тесты
+
+Срез №1 покрывает реализованные подсистемы (HID, auth, info, streamer) без
+железа. Канон снимается с Python `kvmd` в лёгком Docker-образе
+(`testdata/golden/capture/Dockerfile`) с детерминированным конфигом и
+fake-`/proc`/`/sys`; Go-тест запускает демон с тем же конфигом и сравнивает
+ответы после нормализации волатильных полей. Подробности и список найденных
+расхождений — в [testdata/golden/README.md](../internal/apps/kvmd/testdata/golden/README.md).
+
+```bash
+make golden            # Go против эталонов Python
+make golden-capture    # пересъёмка эталонов (нужен Docker и ../kvmd)
+```
+
+Обычный `go test ./...` golden-тесты не запускает (build tag `golden`), для них
+есть отдельная цель и отдельный job в `.github/workflows/golden.yml`.
+
 ## Ещё не реализовано (следующие шаги)
 
 - `internal/fsnotify` — обёртка над `fsnotify` (аналог `inotify.py`).
@@ -117,6 +135,8 @@ make build        # bin/kvmd
 make gen          # перегенерировать internal/keyboard/mappings.go
 make test         # go test ./...
 make lint         # gofmt + go vet
+make golden       # golden-тесты Python ↔ Go (не входит в go test ./...)
+make golden-capture  # пересъёмка эталонов из Python (Docker + ../kvmd)
 ```
 
 ## Запуск с эталонным конфигом (для разработки)
@@ -167,6 +187,11 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=
 
 ## Известные отклонения
 
+- `internal/env` читает префиксы `PIKVMGO_ETC_PREFIX`, `PIKVMGO_SYSFS_PREFIX`,
+  `PIKVMGO_PROCFS_PREFIX` (по умолчанию пустые). Это тестовый хук для golden-среза,
+  аналог `testenv/env.py` в Python.
+- `info.hw.health` по-прежнему считает CPU/память по `/proc` вместо psutil;
+  golden-тесты сравнивают эти значения как числа, а не абсолютные величины.
 - На macOS `SO_PASSCRED` недоступен (заглушка в `listen_other.go`); USC-авторизация
   работает только на Linux.
 - Если файл TOTP-секрета отсутствует, TOTP считается выключенным (в Python это была
