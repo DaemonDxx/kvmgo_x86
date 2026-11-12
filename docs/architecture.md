@@ -56,7 +56,6 @@ pikvmgo/
 │       │   │                 #   streamer, snapshoter, switch, alerts, api/, redfish)
 │       │   └── ...
 │       ├── vnc/              # RFB-сервер: rfb/ (handshake, security, encodings/update) + auth/сеть
-│       ├── ipmi/
 │       ├── media/
 │       ├── nbd/
 │       ├── pst/  pstrun/
@@ -89,7 +88,7 @@ cmd/kvmd
 обработчики и подсистемы через единый интерфейс.
 
 Сетевые демоны используют типизированные клиенты: `apps/vnc` — `kvmdclient` и
-`ustreamer`, `apps/media` — `ustreamer`/`memsink`, `apps/ipmi` — `kvmdclient`.
+`ustreamer`, `apps/media` — `ustreamer`/`memsink`.
 Это исключает дублирование HTTP-логики и парсинга кадров.
 
 ## 4. HTTP/WS-слой (`internal/htserver`)

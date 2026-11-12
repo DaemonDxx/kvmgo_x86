@@ -175,7 +175,7 @@ HTTP/WS-обвязка:
 
 ### Клиентская база Фазы 3
 
-Реализованы общие пакеты, на которых будут построены IPMI, media и VNC:
+Реализованы общие пакеты, на которых построены media и VNC:
 
 - `internal/kvmdclient` — типизированный клиент Unix-сокета kvmd. Повторяет
   `kvmd/clients/kvmd.py`: `auth.check` (400/401/403 → `false`), `streamer`,
@@ -404,7 +404,6 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 
 ## Ещё не реализовано (следующие шаги)
 
-- `internal/apps/ipmi` — RMCP/RMCP+.
 - `oled`, `watchdog`, `localhid`.
 - `edidconf`, `ngxmkconf`, `swapfiles`.
 
@@ -414,6 +413,9 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 
 - `/switch` (KVM-свитч: `chain`/`device`/`proto`/`state`/`storage`, EDID и цвета
   портов) — **не требуется**.
+- IPMI (`internal/apps/ipmi`): RMCP/RMCP+, RAKP и SOL — эмуляция BMC для
+  `ipmitool` и IPMI-ориентированной инфраструктуры. Для простого подключения к
+  x86 не требуется: видео/ввод идут через VNC/HID, питание — через ATX.
 - `/gpio*` (ugpio): `UserGpio` и все драйверы, а также `patch_dynamic` для
   `kvmd.gpio` — универсальная панель кнопок/индикаторов не нужна.
 - HID `serial` (`_mcu`) — запасной serial→HID-бэкенд не требуется.

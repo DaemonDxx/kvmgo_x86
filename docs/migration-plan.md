@@ -128,7 +128,8 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
     JPEG/Tight, text-JPEG (Azbuka04), resize без RESIZE.
   - [x] C4: H264, RESIZE/RENAME/LEDS/ContUpdates, общий `SharedParams`,
     закрытие WS/stream при отключении, документация и E2E.
-- [ ] `internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL).
+- [x] ~~`internal/apps/ipmi` — RMCP/RMCP+ (аутентификация, SOL)~~ — **вне scope**
+  (не требуется для простого KVM-подключения x86).
 - [x] `internal/apps/media` — memsink + HTTP/WS (`kvmd media`/`kvmd-media`).
 - [x] ~~`internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd)~~ — **вне scope** (нужен только для MSD `otg`).
 - [x] ~~`internal/apps/pst` + `pstrun`~~ — **вне scope** (нужны только для switch и alerts).
@@ -175,6 +176,10 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 
 - **`/switch`** — KVM-свитч (`apps/kvmd/switch/*`: chain/device/proto/state/storage,
   EDID и цвета портов) и связанные с ним API/UI. Многопортовый свитч не нужен.
+- **IPMI (`internal/apps/ipmi`) — RMCP/RMCP+ и SOL** — эмуляция BMC для
+  `ipmitool` и IPMI-ориентированной инфраструктуры. Для простого подключения к
+  x86 не требуется: видео/клавиатура/мышь идут через VNC/HID, питание — через
+  ATX, консоль — через VNC.
 - `kvmd-update-switch` и прочие утилиты управления свитчем.
 - **`/gpio*` (ugpio)** — `UserGpio` и все драйверы (`gpio`, `wol`, `ipmi`, `amt`,
   `hidrelay`, сетевые/USB-реле, `hue`, `servo`, `pwm`, `cmd`, `noop` и т.д.);
@@ -218,4 +223,4 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 | Семантика `yamlconf` | Тесты слияния/валидации на реальных конфигах всех платформ |
 | Платформенная изоляция | Build-теги `linux/amd64` как основной профиль сборки |
 | Объём (36k LOC + демоны) | Фазовость; рабочий результат уже после Фазы 1 |
-| NBD/VNC/IPMI — сложные протоколы | Отдельные фазы, изолированные пакеты |
+| VNC — сложный протокол | Отдельная фаза, изолированный пакет `apps/vnc` |

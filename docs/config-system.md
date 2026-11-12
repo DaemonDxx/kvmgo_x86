@@ -112,7 +112,7 @@ pst.{server,ro_retries_delay,ro_cleanup_delay,remount_cmd}
 otg.{vendor_id,product_id,...,devices{hid,msd,serial,ethernet,audio,camera,drives}}
 otgnet.{iface,firewall,commands}
 nbd.{server,device,use_blkroset}
-ipmi.{server,auth,sol}
+ipmi.{server,auth,sol}             # вне scope (ADR-012), остаётся для дампа
 vnc.{desired_fps,mouse_output,keymap,scroll_rate,server,memsink,auth}
 nginx.{http,https}
 janus.{stun,check,cmd*}
