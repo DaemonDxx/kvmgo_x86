@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/pikvm/pikvmgo/internal/aiotools"
 	"github.com/pikvm/pikvmgo/internal/apps/kvmd/info"
+	"github.com/pikvm/pikvmgo/internal/apps/kvmd/streamer"
 	"github.com/pikvm/pikvmgo/internal/config"
 	"github.com/pikvm/pikvmgo/internal/htserver"
 	"github.com/pikvm/pikvmgo/internal/plugins/hid"
@@ -26,7 +29,15 @@ type App struct {
 	auth       *AuthManager
 	info       *info.InfoManager
 	hid        hid.BaseHid
+	streamer   *streamer.Streamer
 	keymapPath string
+
+	streamForever    bool
+	streamerNotifier *aiotools.Notifier
+
+	streamerMu        sync.Mutex
+	newStreamerParams map[string]any
+	resetStreamer     bool
 }
 
 // New constructs the daemon from the resolved config.
@@ -37,6 +48,12 @@ func New(cfg *config.Section, logger *slog.Logger) (*App, error) {
 // NewWithHid constructs the daemon with an injected HID backend (used by
 // tests). When h is nil, the backend is selected from kvmd.hid.type.
 func NewWithHid(cfg *config.Section, logger *slog.Logger, h hid.BaseHid) (*App, error) {
+	return NewWithStreamer(cfg, logger, h, nil)
+}
+
+// NewWithStreamer constructs the daemon with an injected streamer (used by
+// tests). When st is nil, the streamer is built from the configuration.
+func NewWithStreamer(cfg *config.Section, logger *slog.Logger, h hid.BaseHid, st *streamer.Streamer) (*App, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -62,20 +79,36 @@ func NewWithHid(cfg *config.Section, logger *slog.Logger, h hid.BaseHid) (*App, 
 	if err != nil {
 		return nil, err
 	}
+	if st == nil {
+		st, err = streamer.NewFromConfig(cfg, logger)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	streamForever := false
+	if streamerCfg := kvmdCfg.Section("streamer"); streamerCfg != nil {
+		streamForever = streamerCfg.Bool("forever")
+	}
 
 	app := &App{
-		cfg:        cfg,
-		logger:     logger,
-		srv:        htserver.New(auth, logger),
-		auth:       auth,
-		info:       info.New(cfg),
-		hid:        h,
-		keymapPath: keymapPath,
+		cfg:               cfg,
+		logger:            logger,
+		srv:               htserver.New(auth, logger),
+		auth:              auth,
+		info:              info.New(cfg),
+		hid:               h,
+		streamer:          st,
+		keymapPath:        keymapPath,
+		streamForever:     streamForever,
+		streamerNotifier:  aiotools.NewNotifier(),
+		newStreamerParams: map[string]any{},
 	}
 	app.registerWebSocket()
 	app.registerHIDAPI()
 	app.registerAuthAPI()
 	app.registerInfoAPI()
+	app.registerStreamerAPI()
 	return app, nil
 }
 
@@ -115,11 +148,14 @@ func (a *App) registerWebSocket() {
 				return err
 			}
 			a.info.TriggerState()
+			a.streamer.TriggerState()
+			a.streamerNotifier.Notify()
 			return nil
 		},
 		OnClose: func(ws *htserver.WsSession) {
 			a.auth.StopWSSession(ws.Token())
 			a.hid.ClearEvents()
+			a.streamerNotifier.Notify()
 		},
 	})
 	a.srv.AddWSText("ping", func(ws *htserver.WsSession, _ map[string]any) error {
@@ -137,6 +173,23 @@ func (a *App) Run(ctx context.Context) error {
 		return err
 	}
 	defer a.hid.Cleanup()
+
+	streamCtx, streamCancel := context.WithCancel(ctx)
+	streamDone := make(chan struct{})
+	go func() {
+		defer close(streamDone)
+		a.streamController(streamCtx)
+	}()
+	go func() {
+		for state := range a.streamer.PollState(streamCtx) {
+			a.srv.Broadcast("streamer", state)
+		}
+	}()
+	defer func() {
+		streamCancel()
+		<-streamDone
+		a.streamer.Cleanup()
+	}()
 
 	states := a.hid.PollState(ctx)
 	go func() {
@@ -161,6 +214,86 @@ func (a *App) Run(ctx context.Context) error {
 		Heartbeat: time.Duration(serverCfg.Float("heartbeat") * float64(time.Second)),
 		Logger:    a.logger,
 	})
+}
+
+// streamController starts and stops ustreamer according to websocket clients
+// and kvmd.streamer.forever, and applies deferred parameter changes.
+func (a *App) streamController(ctx context.Context) {
+	prev := false
+	for {
+		clients := a.streamClients()
+		a.srv.Broadcast("clients", map[string]any{"count": clients})
+
+		cur := clients > 0 || a.streamForever
+		switch {
+		case !prev && cur:
+			a.streamer.EnsureStart()
+		case prev && !cur:
+			a.streamer.EnsureStop()
+		}
+		prev = cur
+
+		if params := a.takeNewStreamerParams(); len(params) > 0 {
+			a.streamer.SetParams(params)
+			a.setResetStreamer(true)
+		}
+		if a.takeResetStreamer() {
+			a.streamer.EnsureRestart()
+		}
+
+		if !a.streamerNotifier.Wait(ctx) {
+			return
+		}
+	}
+}
+
+func (a *App) streamClients() int {
+	count := 0
+	for _, ws := range a.srv.Sessions() {
+		stream, _ := ws.Kwargs()["stream"].(bool)
+		if stream {
+			count++
+		}
+	}
+	return count
+}
+
+func (a *App) addNewStreamerParams(params map[string]any) {
+	a.streamerMu.Lock()
+	for key, value := range params {
+		a.newStreamerParams[key] = value
+	}
+	a.streamerMu.Unlock()
+	a.streamerNotifier.Notify()
+}
+
+func (a *App) takeNewStreamerParams() map[string]any {
+	a.streamerMu.Lock()
+	defer a.streamerMu.Unlock()
+	params := a.newStreamerParams
+	a.newStreamerParams = map[string]any{}
+	return params
+}
+
+func (a *App) setResetStreamer(reset bool) {
+	a.streamerMu.Lock()
+	a.resetStreamer = reset
+	a.streamerMu.Unlock()
+}
+
+func (a *App) takeResetStreamer() bool {
+	a.streamerMu.Lock()
+	defer a.streamerMu.Unlock()
+	reset := a.resetStreamer
+	a.resetStreamer = false
+	return reset
+}
+
+func (a *App) requestStreamerReset() {
+	a.streamerMu.Lock()
+	a.resetStreamer = true
+	a.streamerMu.Unlock()
+	a.streamerNotifier.Notify()
 }
 
 func parseBoolDefault(s string, def bool) bool {
