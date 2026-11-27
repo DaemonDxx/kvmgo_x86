@@ -5,8 +5,8 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
-	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -20,6 +20,7 @@ func RunProcess(ctx context.Context, cmd []string) (*exec.Cmd, error) {
 	}
 	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
 	c.Stdin = nil
+	setProcessGroup(c)
 	if err := c.Start(); err != nil {
 		return nil, fmt.Errorf("can't start %q: %w", cmd[0], err)
 	}
@@ -35,11 +36,13 @@ func StartProcess(ctx context.Context, cmd []string, logger *slog.Logger, prefix
 	}
 	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
 	c.Stdin = nil
+	setProcessGroup(c)
 	c.Cancel = func() error {
 		if c.Process == nil {
 			return nil
 		}
-		return c.Process.Signal(syscall.SIGTERM)
+		// Python terminates the streamer and later kills its process group.
+		return signalProcessGroup(c.Process.Pid, syscall.SIGTERM)
 	}
 	c.WaitDelay = time.Second
 	if logger != nil {
@@ -53,33 +56,34 @@ func StartProcess(ctx context.Context, cmd []string, logger *slog.Logger, prefix
 	return c, nil
 }
 
-// AttachLog wires stdout and stderr of c to logger.
+// AttachLog wires stdout and stderr of c to logger. Like Python's
+// log_stdout_infinite, stderr is merged into stdout.
 func AttachLog(c *exec.Cmd, logger *slog.Logger, prefix string) error {
 	stdout, err := c.StdoutPipe()
 	if err != nil {
 		return err
 	}
-	stderr, err := c.StderrPipe()
-	if err != nil {
-		return err
-	}
-	go scanAndLog(stdout, logger, prefix, false)
-	go scanAndLog(stderr, logger, prefix, true)
+	c.Stderr = c.Stdout
+	go scanAndLog(stdout, logger, prefix)
 	return nil
 }
 
-func scanAndLog(r interface{ Read([]byte) (int, error) }, logger *slog.Logger, prefix string, isErr bool) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for sc.Scan() {
-		line := strings.TrimRight(sc.Text(), "\r")
-		if prefix != "" {
-			line = prefix + ": " + line
-		}
-		if isErr {
-			logger.Warn(line)
-		} else {
+func scanAndLog(r io.Reader, logger *slog.Logger, prefix string) {
+	reader := bufio.NewReaderSize(r, 64*1024)
+	for {
+		line, err := reader.ReadString('\n')
+		if line != "" {
+			line = strings.TrimRight(line, "\r\n")
+			if prefix != "" {
+				line = prefix + ": " + line
+			}
 			logger.Info(line)
+		}
+		if err != nil {
+			if err != io.EOF {
+				logger.Debug("process log reader stopped", "err", err)
+			}
+			return
 		}
 	}
 }
@@ -89,7 +93,13 @@ func LogProcess(ctx context.Context, cmd []string, logger *slog.Logger, prefix s
 	if len(cmd) == 0 {
 		return nil
 	}
-	out, err := exec.CommandContext(ctx, cmd[0], cmd[1:]...).CombinedOutput()
+	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
+	setProcessGroup(c)
+	out, err := c.CombinedOutput()
+	log := logger.Info
+	if err != nil {
+		log = logger.Error
+	}
 	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
 		if line == "" {
 			continue
@@ -97,7 +107,7 @@ func LogProcess(ctx context.Context, cmd []string, logger *slog.Logger, prefix s
 		if prefix != "" {
 			line = prefix + ": " + line
 		}
-		logger.Info(line)
+		log(line)
 	}
 	return err
 }
@@ -107,7 +117,7 @@ func Kill(c *exec.Cmd, timeout time.Duration, logger *slog.Logger) {
 	if c == nil || c.Process == nil {
 		return
 	}
-	_ = c.Process.Signal(os.Interrupt)
+	_ = signalProcessGroup(c.Process.Pid, syscall.SIGTERM)
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
 	select {
@@ -118,7 +128,7 @@ func Kill(c *exec.Cmd, timeout time.Duration, logger *slog.Logger) {
 	if logger != nil {
 		logger.Warn("process did not stop in time, killing", "pid", c.Process.Pid)
 	}
-	_ = c.Process.Signal(syscall.SIGKILL)
+	_ = signalProcessGroup(c.Process.Pid, syscall.SIGKILL)
 	select {
 	case <-done:
 	case <-time.After(timeout):
