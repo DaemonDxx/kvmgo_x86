@@ -199,6 +199,7 @@ func (a *App) Serve(ctx context.Context, cfg htserver.RunConfig) error {
 	err := a.srv.Run(ctx, cfg)
 	cancel()
 	a.srv.CloseSessions()
+	a.srv.WaitSessions(2 * time.Second)
 	a.closeAllClients()
 	<-closed
 	readers.Wait()

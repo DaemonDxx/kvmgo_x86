@@ -116,6 +116,7 @@ type Server struct {
 	wsSessions map[*WsSession]struct{}
 	wsText     map[string]WsTextHandler
 	wsBin      map[byte]WsBinHandler
+	wsWG       sync.WaitGroup
 }
 
 // New creates a new Server.
@@ -136,10 +137,14 @@ func New(auth AuthChecker, logger *slog.Logger) *Server {
 		},
 	}
 	s.engine.Use(s.accessLog())
-	// aiohttp answers unknown routes with a plain-text 404. gin's default body
-	// ("404 page not found") differs, so the golden contract requires this.
+	// aiohttp answers unknown routes with a plain-text 404 and wrong methods
+	// with 405; gin's defaults differ, so the contract requires these.
+	s.engine.HandleMethodNotAllowed = true
 	s.engine.NoRoute(func(c *gin.Context) {
 		c.Data(http.StatusNotFound, "text/plain; charset=utf-8", []byte("404: Not Found"))
+	})
+	s.engine.NoMethod(func(c *gin.Context) {
+		c.Data(http.StatusMethodNotAllowed, "text/plain; charset=utf-8", []byte("405: Method Not Allowed"))
 	})
 	return s
 }
@@ -202,6 +207,8 @@ func (s *Server) AddWS(opts WsOptions) {
 	}
 
 	s.engine.GET(opts.Path, func(c *gin.Context) {
+		s.wsWG.Add(1)
+		defer s.wsWG.Done()
 		if err := s.checkAuth(c, authRequired, allowUSC); err != nil {
 			WriteError(c, err)
 			return
@@ -270,19 +277,22 @@ func (s *Server) removeWs(ws *WsSession) {
 	s.logger.Debug("removed ws session", "clients", n)
 }
 
-// Broadcast sends a textual event to every websocket session.
+// Broadcast sends a textual event to every websocket session. Sends run in
+// parallel (like Python's asyncio.gather) so that one slow session cannot
+// delay delivery to the others.
 func (s *Server) Broadcast(eventType string, event any) {
-	s.wsMu.Lock()
-	sessions := make([]*WsSession, 0, len(s.wsSessions))
-	for ws := range s.wsSessions {
-		sessions = append(sessions, ws)
-	}
-	s.wsMu.Unlock()
+	sessions := s.Sessions()
+	var wg sync.WaitGroup
 	for _, ws := range sessions {
-		if err := ws.SendEvent(eventType, event); err != nil {
-			s.logger.Debug("broadcast failed", "err", err)
-		}
+		wg.Add(1)
+		go func(ws *WsSession) {
+			defer wg.Done()
+			if err := ws.SendEvent(eventType, event); err != nil {
+				s.logger.Debug("broadcast failed", "err", err)
+			}
+		}(ws)
 	}
+	wg.Wait()
 }
 
 // Sessions returns a snapshot of active websocket sessions.
@@ -300,6 +310,23 @@ func (s *Server) Sessions() []*WsSession {
 func (s *Server) CloseSessions() {
 	for _, ws := range s.Sessions() {
 		_ = ws.Close()
+	}
+}
+
+// WaitSessions waits until all websocket handler goroutines return, or the
+// timeout expires. It must not be called from a websocket handler.
+func (s *Server) WaitSessions(timeout time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		s.wsWG.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		s.logger.Warn("timed out waiting for websocket sessions to stop")
 	}
 }
 

@@ -8,6 +8,14 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+const (
+	// wsWriteTimeout bounds a single frame write. A client that stopped reading
+	// must not block broadcast for everyone else.
+	wsWriteTimeout = 5 * time.Second
+	// wsReadLimit matches aiohttp's default max_msg_size (4 MiB).
+	wsReadLimit = 4 << 20
+)
+
 // WsSession is an active websocket client session.
 type WsSession struct {
 	conn   *websocket.Conn
@@ -20,6 +28,9 @@ type WsSession struct {
 	closed  bool
 
 	stopHeartbeat chan struct{}
+	// readTimeout is set by startHeartbeat before readLoop starts: a session
+	// that does not answer ping within pongWait is considered dead.
+	readTimeout time.Duration
 }
 
 type wsEvent struct {
@@ -56,17 +67,13 @@ func (w *WsSession) SendBin(op byte, data []byte) error {
 	buf := make([]byte, 0, len(data)+1)
 	buf = append(buf, op)
 	buf = append(buf, data...)
-	w.writeMu.Lock()
-	defer w.writeMu.Unlock()
-	return w.conn.WriteMessage(websocket.BinaryMessage, buf)
+	return w.writeMessage(websocket.BinaryMessage, buf)
 }
 
 // SendBinRaw sends a binary frame without the leading op byte. It is used by
 // the media server's "pure" websocket mode.
 func (w *WsSession) SendBinRaw(data []byte) error {
-	w.writeMu.Lock()
-	defer w.writeMu.Unlock()
-	return w.conn.WriteMessage(websocket.BinaryMessage, data)
+	return w.writeMessage(websocket.BinaryMessage, data)
 }
 
 func (w *WsSession) writeJSON(v any) error {
@@ -74,9 +81,21 @@ func (w *WsSession) writeJSON(v any) error {
 	if err != nil {
 		return err
 	}
+	return w.writeMessage(websocket.TextMessage, data)
+}
+
+// writeMessage serializes a frame with a write deadline. On failure the
+// connection is closed: gorilla cannot resume a partially written frame, so
+// the session is dead for streaming purposes anyway.
+func (w *WsSession) writeMessage(messageType int, data []byte) error {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	return w.conn.WriteMessage(websocket.TextMessage, data)
+	_ = w.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	if err := w.conn.WriteMessage(messageType, data); err != nil {
+		_ = w.Close()
+		return err
+	}
+	return nil
 }
 
 // Close terminates the session.
@@ -97,11 +116,25 @@ func (w *WsSession) Close() error {
 	return w.conn.Close()
 }
 
+// startHeartbeat mirrors aiohttp's heartbeat: a ping is sent every d, and the
+// connection is dropped if nothing (including the pong) arrives within 1.5*d.
 func (w *WsSession) startHeartbeat(d time.Duration) {
+	pongWait := d + d/2
 	w.closeMu.Lock()
-	w.stopHeartbeat = make(chan struct{})
-	stop := w.stopHeartbeat
+	if w.closed {
+		w.closeMu.Unlock()
+		return
+	}
+	stop := make(chan struct{})
+	w.stopHeartbeat = stop
+	w.readTimeout = pongWait
 	w.closeMu.Unlock()
+
+	w.conn.SetReadLimit(wsReadLimit)
+	w.conn.SetPongHandler(func(string) error {
+		return w.conn.SetReadDeadline(time.Now().Add(pongWait))
+	})
+	_ = w.conn.SetReadDeadline(time.Now().Add(pongWait))
 
 	go func() {
 		ticker := time.NewTicker(d)
@@ -109,7 +142,11 @@ func (w *WsSession) startHeartbeat(d time.Duration) {
 		for {
 			select {
 			case <-ticker.C:
-				_ = w.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second))
+				deadline := time.Now().Add(wsWriteTimeout)
+				if err := w.conn.WriteControl(websocket.PingMessage, nil, deadline); err != nil {
+					_ = w.Close()
+					return
+				}
 			case <-stop:
 				return
 			}
@@ -122,6 +159,9 @@ func (w *WsSession) readLoop() {
 		mt, data, err := w.conn.ReadMessage()
 		if err != nil {
 			return
+		}
+		if w.readTimeout > 0 {
+			_ = w.conn.SetReadDeadline(time.Now().Add(w.readTimeout))
 		}
 		switch mt {
 		case websocket.TextMessage:
@@ -143,7 +183,8 @@ func (w *WsSession) readLoop() {
 
 		case websocket.BinaryMessage:
 			if len(data) < 1 {
-				continue
+				// Python's _ws_loop breaks the session on an empty binary frame.
+				return
 			}
 			op := data[0]
 			payload := data[1:]
