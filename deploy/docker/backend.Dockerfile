@@ -115,6 +115,7 @@ RUN ln -sf kvmd /usr/bin/kvmd-htpasswd \
     && ln -sf kvmd /usr/bin/kvmd-override \
     && ln -sf kvmd /usr/bin/kvmd-media \
     && ln -sf kvmd /usr/bin/kvmd-vnc \
+    && ln -sf kvmd /usr/bin/kvmd-helper-swapfiles \
     && chmod 0755 /usr/local/bin/docker-entrypoint.sh \
     && find /etc/s6-overlay/s6-rc.d -type f -name run -exec chmod 0755 {} + \
     && mkdir -p /etc/kvmd/override.d /run/kvmd /var/log/kvmd \

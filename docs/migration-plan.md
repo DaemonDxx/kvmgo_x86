@@ -144,7 +144,7 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 - [x] ~~`swctl`~~ — **вне scope** (управление switch).
 - [x] ~~`janus`~~ — **вне scope** (`janus` остаётся внешним по ADR-005).
 - [x] ~~Helper `remount`~~ — **вне scope** (PST/OTG).
-- [ ] Helper `swapfiles`.
+- [x] Helper `swapfiles`: Linux `renameat2(RENAME_EXCHANGE)`, entry point `kvmd-helper-swapfiles`.
 
 **Готово, когда:** все entry points из `setup.py`, оставшиеся в scope, имеют Go-аналог
 и проходят smoke-тесты.

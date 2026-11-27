@@ -423,7 +423,9 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 ## Ещё не реализовано (следующие шаги)
 
 - `oled`, `watchdog`, `localhid`.
-- `edidconf`, `ngxmkconf`, `swapfiles`.
+- `edidconf`, `ngxmkconf`.
+
+`kvmd-helper-swapfiles` реализован через Linux `renameat2(RENAME_EXCHANGE)`.
 
 ## Вне scope
 
