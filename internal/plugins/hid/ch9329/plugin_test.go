@@ -112,6 +112,30 @@ func TestPluginQueuesKeyboardAndReset(t *testing.T) {
 	waitFrame(t, port.written, MakeFrame([]byte(CmdReset)))
 }
 
+func TestPluginSendsKeyReleaseAfterLargeBacklog(t *testing.T) {
+	port := newMockPort()
+	port.written = make(chan []byte, 2048)
+	plugin := New(makeTestConfig(t))
+	plugin.chip.OpenFn = func(string, *serial.Mode) (Port, error) { return port, nil }
+
+	// Keep the UART consumer paused while building the backlog. With the old
+	// limit of 1024 commands, the key press fit but the release was dropped.
+	for i := 0; i < 1023; i++ {
+		plugin.SendMouseMoveEvent(0, 0)
+	}
+	key := keyboard.WEB_TO_EVDEV["KeyA"]
+	plugin.SendKeyEvent(key, true, false)
+	plugin.SendKeyEvent(key, false, false)
+
+	if err := plugin.Start(t.Context()); err != nil {
+		t.Fatalf("Start() error: %v", err)
+	}
+	t.Cleanup(func() { _ = plugin.Cleanup() })
+
+	waitFrame(t, port.written, MakeFrame([]byte{0, 2, 8, 0, 0, 4, 0, 0, 0, 0, 0}))
+	waitFrame(t, port.written, MakeFrame([]byte{0, 2, 8, 0, 0, 0, 0, 0, 0, 0, 0}))
+}
+
 func waitFrame(t *testing.T, frames <-chan []byte, want []byte) {
 	t.Helper()
 	timeout := time.After(3 * time.Second)
