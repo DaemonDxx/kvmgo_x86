@@ -217,6 +217,22 @@ func TestMagicClipboardPrint(t *testing.T) {
 	}
 }
 
+func TestMagicResetsOnNonAltKey(t *testing.T) {
+	var printed int
+	magic := newMagicHandler(func(int, bool) {}, func() { printed++ })
+	magic.handleKey(keyboard.KeyLeftAlt, true)
+	magic.handleKey(keyboard.KeyLeftAlt, false)
+	// Any non-Alt keydown cancels the sequence, like Python's MagicHandler.
+	magic.handleKey(keyboard.EvdevNames["KEY_X"], true)
+	magic.handleKey(keyboard.EvdevNames["KEY_X"], false)
+	magic.handleKey(keyboard.KeyLeftAlt, true)
+	magic.handleKey(keyboard.KeyLeftAlt, false)
+	magic.handleKey(keyboard.EvdevNames["KEY_P"], true)
+	if printed != 0 {
+		t.Fatalf("printed = %d, want 0", printed)
+	}
+}
+
 func TestMagicSurvivesFakeShift(t *testing.T) {
 	client, _ := newTestVNCClient(t, writeEmptyKeymap(t))
 	printed := 0
@@ -336,5 +352,99 @@ func TestMakeTextJPEG(t *testing.T) {
 	}
 	if _, err := makeTextJPEG(0, 10, 70, "x"); err == nil {
 		t.Fatal("zero width accepted")
+	}
+}
+
+func TestSendFrameJPEGResetsH264(t *testing.T) {
+	serverConn, peer := net.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		cancel()
+		_ = serverConn.Close()
+		_ = peer.Close()
+	})
+
+	server := rfb.NewServer(serverConn, rfb.Options{
+		Width: 800, Height: 600,
+		Security: rfb.SecurityOptions{NoneAllowed: true},
+	})
+	go func() { _ = server.Serve(ctx) }()
+
+	readExact := func(n int) []byte {
+		t.Helper()
+		buf := make([]byte, n)
+		if _, err := io.ReadFull(peer, buf); err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		return buf
+	}
+	writeAll := func(data []byte) {
+		t.Helper()
+		if _, err := peer.Write(data); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	// Minimal RFB 3.8 client: negotiate None auth, then advertise JPEG.
+	if got := string(readExact(12)); got != "RFB 003.008\n" {
+		t.Fatalf("server version = %q", got)
+	}
+	writeAll([]byte("RFB 003.008\n"))
+	if types := readExact(2); types[0] != 1 || types[1] != 1 {
+		t.Fatalf("security types = %v", types)
+	}
+	writeAll([]byte{1}) // SecurityNone
+	readExact(4)        // SecurityResult
+	writeAll([]byte{1}) // shared flag
+	init := readExact(24)
+	readExact(int(binary.BigEndian.Uint32(init[20:24])))
+
+	encodings := []byte{2, 0, 0, 2}
+	payload := make([]byte, 8)
+	quality := int32(-23)
+	binary.BigEndian.PutUint32(payload[0:], 21) // JPEG
+	binary.BigEndian.PutUint32(payload[4:], uint32(quality))
+	writeAll(append(encodings, payload...))
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !server.Encodings().HasJPEG {
+		if time.Now().After(deadline) {
+			t.Fatal("server did not apply SetEncodings")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// The server now writes framebuffer updates; drain them.
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			if _, err := peer.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+
+	app := &App{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		config: Config{KeymapPath: "/nonexistent", ScrollRate: 4},
+		shared: newSharedParams(),
+	}
+	client := newVNCClient(context.Background(), app, app.logger, server)
+	t.Cleanup(client.Close)
+	client.encMu.Lock()
+	client.encodings = rfb.ClientEncodings{HasJPEG: true, JPEGQuality: 100}
+	client.encMu.Unlock()
+
+	frame := &streamFrame{
+		Format: 1195724874, // ustreamer.FormatJPEG
+		Width:  800,
+		Height: 600,
+		Data:   []byte{0xFF, 0xD8, 0xFF, 0xD9},
+	}
+	if err := client.sendFrame(frame); err != nil {
+		t.Fatalf("sendFrame(JPEG): %v", err)
+	}
+	if !client.resetH264 {
+		t.Fatal("JPEG frame must mark the H264 decoder for reset, like Python")
 	}
 }

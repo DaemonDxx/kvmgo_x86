@@ -438,12 +438,18 @@ func (c *vncClient) streamerLoop() {
 		reader, err := source.Open(c.ctx)
 		if err != nil {
 			var permanent *ustreamer.StreamerPermError
+			_, isMemsink := source.(*memsinkSource)
 			switch {
 			case errors.As(err, &permanent) && source != defaultSource:
 				c.logger.Warn("permanent streamer error, switching to default", "streamer", source, "err", err)
 				source = defaultSource
 			case (errors.Is(err, memsink.ErrNotInitialized) || errors.Is(err, memsink.ErrVersionMismatch)) && source != defaultSource:
 				c.logger.Info("preferred streamer is not ready, switching to default", "streamer", source, "err", err)
+				source = defaultSource
+			case isMemsink && source != defaultSource:
+				// Python maps every memsink failure except FileNotFoundError
+				// to StreamerPermError and falls back to the default streamer.
+				c.logger.Warn("memsink error, switching to default", "streamer", source, "err", err)
 				source = defaultSource
 			default:
 				c.logger.Info("waiting for stream", "streamer", source, "err", err)
@@ -470,12 +476,18 @@ func (c *vncClient) streamerLoop() {
 					return
 				}
 				var permanent *ustreamer.StreamerPermError
+				_, isMemsink := source.(*memsinkSource)
 				switch {
 				case errors.As(err, &permanent) && source != defaultSource:
 					c.logger.Warn("permanent streamer error, switching to default", "streamer", source, "err", err)
 					source = defaultSource
 				case (errors.Is(err, memsink.ErrNotInitialized) || errors.Is(err, memsink.ErrVersionMismatch)) && source != defaultSource:
 					c.logger.Info("preferred streamer is not ready, switching to default", "streamer", source, "err", err)
+					source = defaultSource
+				case isMemsink && source != defaultSource:
+					// Python maps every memsink failure except FileNotFoundError
+					// to StreamerPermError and falls back to the default streamer.
+					c.logger.Warn("memsink error, switching to default", "streamer", source, "err", err)
 					source = defaultSource
 				default:
 					c.logger.Info("waiting for stream", "streamer", source, "err", err)
@@ -634,6 +646,10 @@ func (c *vncClient) sendFrame(frame *streamFrame) error {
 	switch frame.Format {
 	case ustreamer.FormatJPEG:
 		c.hasKey.Store(false)
+		// Python marks the H264 decoder for reset after every JPEG frame
+		// (rfb/__init__.py: _send_fb_jpeg), so a recovered H264 stream starts
+		// with reset=1.
+		c.resetH264 = true
 		return c.server.WriteJPEG(frame.Data)
 	case ustreamer.FormatH264:
 		encodings := c.encodingsSnapshot()

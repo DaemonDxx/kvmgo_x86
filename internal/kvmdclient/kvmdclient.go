@@ -71,6 +71,11 @@ func OptionsFromConfig(root *config.Section, app string) Options {
 	if app == "" {
 		app = "KVMD"
 	}
+	if strings.HasPrefix(app, "-") {
+		// Python's make_streamer_client/make_kvmd_client receive raw names
+		// like "-VNC" and BaseHttpClient prefixes them with "KVMD".
+		app = "KVMD" + app
+	}
 	opts := Options{UserAgent: htclient.UserAgent(app)}
 	if root == nil {
 		return opts

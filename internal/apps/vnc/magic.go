@@ -45,9 +45,12 @@ func (m *magicHandler) handleKey(key int, state bool) {
 		return
 	}
 
-	if state && m.taps >= magicTrigger {
+	if state {
+		// Any non-Alt key press resets the sequence (Python's MagicHandler
+		// clears taps/ts on every non-Alt keydown, triggering or not).
+		taps := m.taps
 		m.reset()
-		if key == keyboard.EvdevNames["KEY_P"] && m.onClipboardPrint != nil {
+		if taps >= magicTrigger && key == keyboard.EvdevNames["KEY_P"] && m.onClipboardPrint != nil {
 			m.onClipboardPrint()
 			return
 		}
