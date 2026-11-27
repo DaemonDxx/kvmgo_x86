@@ -423,7 +423,12 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 ## Ещё не реализовано (следующие шаги)
 
 - `oled`, `watchdog`, `localhid`.
-- `edidconf`, `ngxmkconf`.
+- `ngxmkconf`.
+
+`kvmd-edidconf` реализован: hex/bin и stdin/stdout, редактор полей,
+CEA-аудио, пресеты, импорт OUT2 и применение через `v4l2-ctl`.
+Преобразования проверяются по эталонам Python; вызовы устройства —
+через подставной исполнитель. Проверка на физическом видеозахвате остаётся отдельной приёмкой.
 
 `kvmd-helper-swapfiles` реализован через Linux `renameat2(RENAME_EXCHANGE)`.
 

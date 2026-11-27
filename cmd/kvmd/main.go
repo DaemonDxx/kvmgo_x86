@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pikvm/pikvmgo/internal/apps/edidconf"
 	"github.com/pikvm/pikvmgo/internal/apps/htpasswd"
 	"github.com/pikvm/pikvmgo/internal/apps/media"
 	"github.com/pikvm/pikvmgo/internal/apps/override"
@@ -24,6 +25,7 @@ var commands = map[string]func([]string) int{
 	"media":            media.Run,
 	"vnc":              vnc.Run,
 	"helper-swapfiles": swapfiles.Run,
+	"edidconf":         edidconf.Run,
 }
 
 func main() {

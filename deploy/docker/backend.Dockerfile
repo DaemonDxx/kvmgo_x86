@@ -69,6 +69,7 @@ RUN apt-get update \
         libjpeg-turbo8 \
         passwd \
         util-linux \
+        v4l-utils \
         xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
@@ -106,6 +107,7 @@ COPY --from=ustreamer-builder /out/usr/bin/ustreamer-dump /usr/bin/ustreamer-dum
 
 # The main configuration is baked into the image. Only /etc/kvmd is a volume.
 COPY deploy/configs/x86/main.yaml /usr/lib/kvmd/main.yaml
+COPY third_party/pikvm-v4.234/configs/kvmd/edid/ /usr/share/kvmd/configs.default/kvmd/edid/
 COPY third_party/pikvm-v4.234/keymaps/ /usr/share/kvmd/keymaps/
 COPY third_party/pikvm-v4.234/extras/ /usr/share/kvmd/extras/
 COPY deploy/rootfs/backend/ /
@@ -116,6 +118,7 @@ RUN ln -sf kvmd /usr/bin/kvmd-htpasswd \
     && ln -sf kvmd /usr/bin/kvmd-media \
     && ln -sf kvmd /usr/bin/kvmd-vnc \
     && ln -sf kvmd /usr/bin/kvmd-helper-swapfiles \
+    && ln -sf kvmd /usr/bin/kvmd-edidconf \
     && chmod 0755 /usr/local/bin/docker-entrypoint.sh \
     && find /etc/s6-overlay/s6-rc.d -type f -name run -exec chmod 0755 {} + \
     && mkdir -p /etc/kvmd/override.d /run/kvmd /var/log/kvmd \
