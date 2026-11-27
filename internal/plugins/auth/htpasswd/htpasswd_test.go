@@ -65,6 +65,23 @@ func TestVerifyPasswordLDAPSalted(t *testing.T) {
 	}
 }
 
+func TestVerifyPasswordPlaintext(t *testing.T) {
+	// passlib's htpasswd context falls back to the "plaintext" scheme.
+	if !VerifyPassword("foo", "foo") {
+		t.Fatal("plaintext password should verify")
+	}
+	if VerifyPassword("foo", "bar") {
+		t.Fatal("wrong plaintext password should not verify")
+	}
+	if !VerifyPassword("", "") {
+		t.Fatal("empty plaintext password should verify (passlib behavior)")
+	}
+	// Legacy DES-crypt hashes are not supported and must not match literally.
+	if VerifyPassword("abJnggxhB/yWI", "password") {
+		t.Fatal("DES-crypt hash must not verify")
+	}
+}
+
 func TestCheckPasswordFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "htpasswd")
