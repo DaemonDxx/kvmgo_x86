@@ -39,7 +39,10 @@ func AddConfigFlags(fs *flag.FlagSet, cf *ConfigFlags) {
 }
 
 // Load resolves the configuration with all raw and dynamic patches applied.
-func (cf *ConfigFlags) Load() (*config.Section, error) {
+// By default no plugin sections are patched; pass config.LoadFlags for the
+// sections the command needs (Python's load_auth/load_hid/...). Dumps (-m/-M)
+// always patch everything, like Python's load_all=dump_only.
+func (cf *ConfigFlags) Load(flags ...config.LoadFlags) (*config.Section, error) {
 	main, override, err := config.LoadRaw(cf.Paths)
 	if err != nil {
 		return nil, err
@@ -47,8 +50,16 @@ func (cf *ConfigFlags) Load() (*config.Section, error) {
 	config.PatchRaw(main)
 	config.PatchRaw(override)
 
+	opts := config.LoadFlags{}
+	if len(flags) > 0 {
+		opts = flags[0]
+	}
+	if cf.DumpConfig || cf.DumpChanges {
+		opts = config.LoadAll()
+	}
+
 	scheme := config.MakeScheme()
-	if _, err := config.PatchDynamic(main, override, scheme, PluginOptions); err != nil {
+	if _, err := config.PatchDynamic(main, override, scheme, PluginOptions, opts); err != nil {
 		return nil, err
 	}
 	return config.Make(main, override, scheme)

@@ -292,3 +292,25 @@ func TestPatchDynamicUnknownPlugin(t *testing.T) {
 		t.Fatalf("PatchDynamic() error = %v", err)
 	}
 }
+
+func TestPatchDynamicLoadFlags(t *testing.T) {
+	main := map[string]any{
+		"kvmd": map[string]any{
+			"hid": map[string]any{"type": "does-not-exist"},
+			"auth": map[string]any{
+				"internal": map[string]any{"type": "htpasswd"},
+				"external": map[string]any{"type": ""},
+			},
+		},
+	}
+
+	// Auth-only tools must ignore an unknown HID type, like Python's
+	// load_auth=True without load_hid.
+	if _, err := config.PatchDynamic(main, nil, config.MakeScheme(), testProvider, config.LoadFlags{Auth: true}); err != nil {
+		t.Fatalf("auth-only PatchDynamic() error: %v", err)
+	}
+	// Full loading must surface the unknown plugin.
+	if _, err := config.PatchDynamic(main, nil, config.MakeScheme(), testProvider, config.LoadAll()); err == nil {
+		t.Fatal("LoadAll must report the unknown HID plugin")
+	}
+}

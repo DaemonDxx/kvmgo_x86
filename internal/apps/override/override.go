@@ -81,7 +81,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		check := common.ConfigFlags{Paths: paths}
 		check.Paths.Override = tmp
-		if _, err := check.Load(); err != nil {
+		// Python validates the resulting override with load_all=True.
+		if _, err := check.Load(config.LoadAll()); err != nil {
 			return fmt.Errorf("The resulting override turns invalid and will be discarded:\n%s", tools.Efmt(err))
 		}
 		return nil

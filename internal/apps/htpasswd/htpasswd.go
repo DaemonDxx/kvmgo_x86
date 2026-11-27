@@ -79,7 +79,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if cf.DumpConfig || cf.DumpChanges {
-		cfg, err := cf.Load()
+		cfg, err := cf.Load(config.LoadFlags{Auth: true})
 		if err != nil {
 			fmt.Fprintln(stderr, "kvmd-htpasswd:", err)
 			return 1
@@ -93,7 +93,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	cfg, err := cf.Load()
+	cfg, err := cf.Load(config.LoadFlags{Auth: true})
 	if err != nil {
 		fmt.Fprintln(stderr, "kvmd-htpasswd:", err)
 		return 1

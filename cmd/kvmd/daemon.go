@@ -41,7 +41,7 @@ func runDaemon(args []string) int {
 		return 0
 	}
 
-	cfg, err := cf.Load()
+	cfg, err := cf.Load(config.LoadAll())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kvmd:", err)
 		return 1
