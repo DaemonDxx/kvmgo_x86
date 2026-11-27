@@ -434,14 +434,12 @@ CEA-аудио, пресеты, импорт OUT2 и применение чер
 
 `kvmd-helper-swapfiles` реализован через Linux `renameat2(RENAME_EXCHANGE)`.
 
-## Ещё не реализовано (следующие шаги)
-
-- `oled`, `watchdog`, `localhid`.
-
 ## Вне scope
 
 По решению для этого проекта не реализуется:
 
+- `kvmd-oled`, `kvmd-watchdog`, `kvmd-localhid` — OLED-дисплей, RTC watchdog
+  и ввод с локальных устройств не требуются.
 - `/switch` (KVM-свитч: `chain`/`device`/`proto`/`state`/`storage`, EDID и цвета
   портов) — **не требуется**.
 - IPMI (`internal/apps/ipmi`): RMCP/RMCP+, RAKP и SOL — эмуляция BMC для

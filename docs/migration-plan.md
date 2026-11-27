@@ -138,7 +138,7 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 - [x] ~~`internal/nbd` — контроллер/устройство/процесс + remotes (nfs/smb/sftp/http/nbd)~~ — **вне scope** (нужен только для MSD `otg`).
 - [x] ~~`internal/apps/pst` + `pstrun`~~ — **вне scope** (нужны только для switch и alerts).
 - [x] ~~`otg`, `otgnet`, `otgmsd`, `otgconf`~~ — **вне scope** (OTG-бэкенды не требуются);
-- [ ] `oled`, `watchdog`, `localhid`.
+- [x] ~~`oled`, `watchdog`, `localhid`~~ — **вне scope**.
 - [x] `htpasswd`, `totp`, `override` — утилиты и общий dispatcher подкоманд в `cmd/kvmd`.
 - [x] `edidconf`: библиотека EDID, CLI, пресеты и управление `v4l2-ctl`.
 - [x] `ngxmkconf`: `kvmd-nginx-mkconf` с оригинальным движком Mako.
@@ -179,6 +179,8 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 
 По решению для этого проекта не реализуется:
 
+- **`kvmd-oled`, `kvmd-watchdog`, `kvmd-localhid`** — OLED-дисплей, RTC watchdog
+  и ввод с локальных устройств не требуются.
 - **`/switch`** — KVM-свитч (`apps/kvmd/switch/*`: chain/device/proto/state/storage,
   EDID и цвета портов) и связанные с ним API/UI. Многопортовый свитч не нужен.
 - **IPMI (`internal/apps/ipmi`) — RMCP/RMCP+ и SOL** — эмуляция BMC для
