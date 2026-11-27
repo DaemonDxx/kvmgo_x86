@@ -164,13 +164,12 @@ func NewFromConfig(root *config.Section, logger *slog.Logger) (*Streamer, error)
 		Logger: logger,
 	})
 
-	clientTimeout := 5 * time.Second
-	if clients := root.Section("clients"); clients != nil {
-		if streamerClient := clients.Section("streamer"); streamerClient != nil {
-			if httpCfg := streamerClient.Section("http"); httpCfg != nil && httpCfg.Float("timeout") > 0 {
-				clientTimeout = durationFromSeconds(httpCfg.Float("timeout"))
-			}
-		}
+	// Python passes kvmd.streamer.timeout to the /state HTTP client
+	// (apps/kvmd/__init__.py); clients.streamer.http.timeout belongs to the
+	// other apps (vnc/media), not to kvmd itself.
+	clientTimeout := durationFromSeconds(cfg.Float("timeout"))
+	if clientTimeout <= 0 {
+		clientTimeout = 2 * time.Second
 	}
 
 	unixPath := cfg.String("unix")
