@@ -22,6 +22,7 @@ import (
 	"github.com/pikvm/pikvmgo/internal/plugins/hid/registry"
 	"github.com/pikvm/pikvmgo/internal/plugins/msd"
 	msdregistry "github.com/pikvm/pikvmgo/internal/plugins/msd/registry"
+	"github.com/pikvm/pikvmgo/internal/validators"
 	"github.com/pikvm/pikvmgo/internal/version"
 )
 
@@ -206,8 +207,23 @@ func (a *App) registerWebSocket() {
 	}
 	a.srv.AddWS(htserver.WsOptions{
 		Path: "/ws",
+		Validate: func(c *gin.Context) error {
+			// Python validates ?stream= before the upgrade and answers 400.
+			if value, ok := c.GetQuery("stream"); ok {
+				if _, err := validators.Bool(value); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 		Session: func(c *gin.Context) map[string]any {
-			return map[string]any{"stream": parseBoolDefault(c.Query("stream"), true)}
+			stream := true
+			if value, ok := c.GetQuery("stream"); ok {
+				if parsed, err := validators.Bool(value); err == nil {
+					stream = parsed.(bool)
+				}
+			}
+			return map[string]any{"stream": stream}
 		},
 		OnOpen: func(ws *htserver.WsSession) error {
 			a.auth.StartWSSession(ws.Token())
@@ -322,7 +338,7 @@ func (a *App) Run(ctx context.Context) error {
 	}()
 
 	serverCfg := a.cfg.Section("kvmd").Section("server")
-	return a.srv.Run(ctx, htserver.RunConfig{
+	err := a.srv.Run(ctx, htserver.RunConfig{
 		UnixPath:        serverCfg.String("unix"),
 		UnixRm:          serverCfg.Bool("unix_rm"),
 		UnixMode:        os.FileMode(serverCfg.Int("unix_mode")),
@@ -330,6 +346,11 @@ func (a *App) Run(ctx context.Context) error {
 		AccessLogFormat: serverCfg.String("access_log_format"),
 		Logger:          a.logger,
 	})
+	// Python's _on_shutdown closes every websocket before subsystem cleanup.
+	// http.Server.Shutdown does not track hijacked connections, so do it here.
+	a.srv.CloseSessions()
+	a.srv.WaitSessions(2 * time.Second)
+	return err
 }
 
 // streamController starts and stops ustreamer according to websocket clients,
@@ -350,8 +371,17 @@ func (a *App) streamController(ctx context.Context) {
 		}
 		prev = cur
 
-		if params := a.takeNewStreamerParams(); len(params) > 0 {
-			a.streamer.SetParams(params)
+		if a.hasNewStreamerParams() {
+			// Python's controller waits for one second of quiet before
+			// applying accumulated params, so a burst of set_params requests
+			// (e.g. dragging the quality slider) causes a single restart.
+			if a.streamerNotifier.WaitTimeout(ctx, time.Second) {
+				continue
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			a.streamer.SetParams(a.takeNewStreamerParams())
 			a.setResetStreamer(true)
 		}
 		if a.takeResetStreamer() {
@@ -384,6 +414,12 @@ func (a *App) addNewStreamerParams(params map[string]any) {
 	a.streamerNotifier.Notify()
 }
 
+func (a *App) hasNewStreamerParams() bool {
+	a.streamerMu.Lock()
+	defer a.streamerMu.Unlock()
+	return len(a.newStreamerParams) > 0
+}
+
 func (a *App) takeNewStreamerParams() map[string]any {
 	a.streamerMu.Lock()
 	defer a.streamerMu.Unlock()
@@ -411,16 +447,4 @@ func (a *App) requestStreamerReset() {
 	a.resetStreamer = true
 	a.streamerMu.Unlock()
 	a.streamerNotifier.Notify()
-}
-
-func parseBoolDefault(s string, def bool) bool {
-	switch s {
-	case "":
-		return def
-	case "1", "true", "yes":
-		return true
-	case "0", "false", "no":
-		return false
-	}
-	return def
 }

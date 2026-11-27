@@ -61,9 +61,11 @@ func (api *AuthApi) login(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	expireValue := c.Request.PostForm.Get("expire")
-	if expireValue == "" {
-		expireValue = "0"
+	// Python uses params.get("expire", "0"): an absent field defaults to 0,
+	// but a present empty field goes through valid_expire and fails with 400.
+	expireValue := "0"
+	if values, ok := c.Request.PostForm["expire"]; ok && len(values) > 0 {
+		expireValue = values[0]
 	}
 	expire, err := validators.Expire(expireValue)
 	if err != nil {

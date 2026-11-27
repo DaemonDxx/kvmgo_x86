@@ -133,11 +133,9 @@ func (api *hidAPI) keymapsState() map[string]any {
 	}
 	available := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
 		path := filepath.Join(dir, entry.Name())
-		info, err := entry.Info()
+		// os.Stat follows symlinks, like Python's os.stat + S_ISREG.
+		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
