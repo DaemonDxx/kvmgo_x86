@@ -442,7 +442,7 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
   остаются тип `disabled` и опции конфига для дампа.
 - MSD `otg` — реальное OTG-хранилище, стриминг образов и NBD (нужен USB OTG
   device-режим, которого нет на x86); остаются тип `disabled` и опции конфига.
-- `info/fan` — развёрнутый клиент `kvmd-fan.sock`; остаётся `monitored=false`.
+- `info/fan` возвращён в scope по запросу пользователя и реализован.
 - `alerts` — донат-баннер (`GET /alerts`, `POST /alerts/ack`, WS `alerts`);
   зависит от `kvmd-pst` и в проекте не нужен.
 - `api/redfish` (`/redfish/v1`, root/atx/msd) — DMTF Redfish-интеграция не
@@ -552,8 +552,10 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=
 - `POST /hid/print` теперь использует полноценный `Symmap`: парсер файла
   раскладки, `Shift`/`AltGr`, встроенный `X11_TO_AT1` и Unicode→keysym. Кэш
   раскладок — по `mtime`/размеру, до 10 файлов, как в Python.
-- `info/fan` пока не подключается к `kvmd-fan.sock`: всегда `monitored=false`,
-  `state=null` (`htclient` уже готов, подключение клиента — следующий шаг).
+- `info/fan` проверяет systemd-службу через `systemctl show` и читает `/state`
+  через Unix-сокет. Без systemd или пути сокета — `monitored=false`; при
+  недоступном сокете отслеживаемой службы — `monitored=true`, `state=null`.
+  WS игнорирует изменения только `service.now_ts`, явный trigger форсирует событие.
 - `info/extras` не читает systemd-статус: при наличии `daemon` выставляет
   `enabled=false`, `started=false`; `port` резолвится из конфига.
 - `info/health` считает `cpu.percent` по `/proc/stat` и память по `/proc/meminfo`

@@ -93,7 +93,7 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
     wakeup через HID, ретраи, удержание `ustreamer` во время снапшота);
   - [x] `logreader` (через `journalctl`); [x] ~~`alerts`~~ — **вне scope**
     (донат-баннер, зависит от `kvmd-pst`); (`switch` — вне scope, см. ниже);
-  - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`); развёрнутый клиент `kvmd-fan.sock` — **вне scope** (`monitored=false`);
+  - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`); клиент `kvmd-fan.sock` реализован (systemd-статус, HTTP и фильтрация timestamp);
   - [x] `api/export` (Prometheus metrics; без gpio-метрик);
   - [x] ~~`api/redfish` (root/atx/msd)~~ — **вне scope**.
 - [x] ~~Остальные `auth`-бэкенды: `http`, `ldap`, `pam`, `radius`, `onetime`~~ — **вне scope** (`forbidden` уже есть).
@@ -197,7 +197,7 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
   `disabled` и опции конфига. Нужен USB OTG device-режим, которого нет на x86.
 - **Сопутствующие OTG-демоны** `otg`, `otgnet`, `otgmsd`, `otgconf` — не
   требуются (все OTG-бэкенды вне scope).
-- **`info/fan`** — развёрнутый клиент `kvmd-fan.sock`; остаётся `monitored=false`.
+- `info/fan` возвращён в scope и реализован: состояние systemd-службы и `/state` через Unix-сокет.
 - **`alerts`** — донат-баннер (`GET /alerts`, `POST /alerts/ack`, WS `alerts`);
   зависит от `kvmd-pst` и в проекте не нужен.
 - **`api/redfish`** (`/redfish/v1`, root/atx/msd) — DMTF Redfish-интеграция не
