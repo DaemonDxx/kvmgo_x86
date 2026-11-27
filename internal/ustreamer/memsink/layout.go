@@ -8,14 +8,17 @@ import (
 )
 
 // Shared memory ABI. ustreamer has changed the layout several times; the two
-// versions supported here cover both current PiKVM builds (v8) and newer
-// ustreamer releases (v11).
+// layouts supported here cover PiKVM images (v7/v8) and newer ustreamer
+// releases (v11). ABI v7 (ustreamer 6.55) and v8 (6.56..6.61) are byte-identical
+// apart from the version constant; v9/v10 (6.62) are not supported.
 const (
 	Magic   uint64 = 0xCAFEBABECAFEBABE
 	Version uint32 = 11
 
-	// VersionLegacy is the ABI used by ustreamer 6.56..6.66 and current PiKVM
-	// images. It has no client_magic/wants block and a shorter shared header.
+	// VersionLegacy7 is the ABI of ustreamer 6.55.
+	VersionLegacy7 uint32 = 7
+	// VersionLegacy is the ABI of ustreamer 6.56..6.61 and many PiKVM images.
+	// It has no client_magic/wants block and a shorter shared header.
 	VersionLegacy uint32 = 8
 
 	// SharedSize is sizeof(us_memsink_shared_s): the data area starts here.
@@ -23,9 +26,9 @@ const (
 	// DataOffset is an alias for SharedSize.
 	DataOffset = SharedSize
 
-	// SharedSizeLegacy is sizeof(us_memsink_shared_s) for ABI v8.
+	// SharedSizeLegacy is sizeof(us_memsink_shared_s) for ABI v7/v8.
 	SharedSizeLegacy = 144
-	// DataOffsetLegacy is the data area offset for ABI v8.
+	// DataOffsetLegacy is the data area offset for ABI v7/v8.
 	DataOffsetLegacy = SharedSizeLegacy
 )
 
@@ -89,6 +92,7 @@ func DataSize(obj string) (int, error) {
 // layout describes the fields of one us_memsink_shared_s ABI version.
 type layout struct {
 	version    uint32
+	versionAlt uint32 // additional accepted version with the same layout
 	sharedSize int
 	dataOffset int
 
@@ -118,6 +122,7 @@ type layout struct {
 
 var layoutV8 = layout{
 	version:    VersionLegacy,
+	versionAlt: VersionLegacy7,
 	sharedSize: SharedSizeLegacy,
 	dataOffset: DataOffsetLegacy,
 
@@ -176,7 +181,7 @@ var layoutV11 = layout{
 
 func layoutForVersion(version uint32) (layout, bool) {
 	switch version {
-	case VersionLegacy:
+	case VersionLegacy7, VersionLegacy:
 		return layoutV8, true
 	case Version:
 		return layoutV11, true
@@ -188,7 +193,7 @@ func layoutForVersion(version uint32) (layout, bool) {
 // layoutForFileSize infers the ABI from the shared-memory object size. This is
 // needed before the server has written magic/version into a freshly created
 // object: ftruncate() already sets the final size, and the two supported
-// layouts have different header sizes.
+// layouts have different header sizes (v7 and v8 share the same size).
 func layoutForFileSize(fileSize, dataSize int) (layout, bool) {
 	switch fileSize - dataSize {
 	case SharedSizeLegacy:

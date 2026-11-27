@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -101,6 +102,11 @@ func NewClient(opts Options) *Client {
 func OptionsFromConfig(root *config.Section, app string) Options {
 	if app == "" {
 		app = "KVMD"
+	}
+	if strings.HasPrefix(app, "-") {
+		// Python passes raw app names like "-VNC"; BaseHttpClient turns them
+		// into "KVMD-VNC/<version>".
+		app = "KVMD" + app
 	}
 	opts := Options{UserAgent: htclient.UserAgent(app)}
 	if root == nil {
@@ -205,6 +211,40 @@ type Stream struct {
 	reader   *multipart.Reader
 }
 
+// timeoutReader bounds every Read with a per-read timeout, like aiohttp's
+// sock_read option in the Python client. A stalled ustreamer would otherwise
+// block ReadFrame forever on a still-open socket.
+type timeoutReader struct {
+	r       io.Reader
+	timeout time.Duration
+}
+
+type readResult struct {
+	data []byte
+	err  error
+}
+
+func (t *timeoutReader) Read(p []byte) (int, error) {
+	if t.timeout <= 0 {
+		return t.r.Read(p)
+	}
+	ch := make(chan readResult, 1)
+	go func() {
+		buf := make([]byte, len(p))
+		n, err := t.r.Read(buf)
+		ch <- readResult{data: buf[:n], err: err}
+	}()
+	timer := time.NewTimer(t.timeout)
+	defer timer.Stop()
+	select {
+	case res := <-ch:
+		copy(p, res.data)
+		return len(res.data), res.err
+	case <-timer.C:
+		return 0, os.ErrDeadlineExceeded
+	}
+}
+
 // Reading opens GET /stream?extra_headers=1. The context controls the stream
 // lifetime: cancelling it aborts blocking frame reads.
 func (c *Client) Reading(ctx context.Context) (*Stream, error) {
@@ -227,7 +267,7 @@ func (c *Client) Reading(ctx context.Context) (*Stream, error) {
 	}
 	return &Stream{
 		response: resp,
-		reader:   multipart.NewReader(resp.Body, params["boundary"]),
+		reader:   multipart.NewReader(&timeoutReader{r: resp.Body, timeout: c.opts.Timeout}, params["boundary"]),
 	}, nil
 }
 

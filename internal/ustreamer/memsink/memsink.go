@@ -254,7 +254,7 @@ func (s *Sink) WaitFrame(keyRequired bool) (*Frame, error) {
 		now := time.Now()
 		magic := binary.LittleEndian.Uint64(s.mem[s.layout.offsetMagic:])
 		version := binary.LittleEndian.Uint32(s.mem[s.layout.offsetVersion:])
-		if magic != Magic || version != s.layout.version {
+		if magic != Magic || (version != s.layout.version && version != s.layout.versionAlt) {
 			if err := unlockShared(s.fd); err != nil {
 				return nil, err
 			}
