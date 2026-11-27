@@ -461,7 +461,7 @@ CEA-аудио, пресеты, импорт OUT2 и применение чер
 - `NBD`, `PST`, `pstrun` — нужны только для MSD `otg`, switch и alerts,
   которые уже вне scope.
 - `swctl` — управление KVM-свитчем не требуется.
-- `janus` — остаётся внешним сервисом systemd (ADR-005).
+- `janus` / WebRTC — исключены из штатного Docker-стека.
 - Helper `remount` — обслуживает PST/OTG; `swapfiles` остаётся в плане.
 - Внешние auth-бэкенды `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
   `htpasswd` и `forbidden`.
