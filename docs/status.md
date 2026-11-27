@@ -333,7 +333,8 @@ Tight/JPEG/H264, resize/rename/LEDs/ContUpdates, несколько клиент
 реконнекты и закрытие memsink. Подробная матрица и ограничения —
 в [vnc-acceptance.md](vnc-acceptance.md).
 
-При приёмке исправлены: поддержка memsink ABI v8 (ustreamer 6.55) и v11,
+При приёмке исправлены: поддержка memsink ABI v7/v8 (ustreamer 6.55/6.56–6.61)
+и v11,
 fallback с offline H264 sink, JPEG-only клиенты с quality, проброс
 credentials в kvmd HTTP/WS после VeNCrypt/Plain, synthetic Shift, ломавший
 Alt+Alt+P.
@@ -536,6 +537,12 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=
 - Если файл TOTP-секрета отсутствует, TOTP считается выключенным (в Python это была
   бы ошибка чтения); пустой файл также означает «TOTP выключен».
 - Внешние auth-бэкенды (`http`/`ldap`/`pam`/`radius`/`onetime`) пока не реализованы.
+- `htpasswd`: legacy DES-crypt-хэши (13 символов без префикса) не поддерживаются
+  (Python/passlib их проверяет); при миграции таких файлов пароли нужно
+  перегенерировать через `kvmd-htpasswd set`. Plaintext-схема passlib (последний
+  fallback) воспроизведена. Go дополнительно принимает bcrypt и LDAP-хэши
+  `{SSHA}/{SMD5}/{SHA256}/{SHA512}/{MD5}`, которые Python-контекст KVMD не
+  использует (расширение в сторону большей совместимости с чужими файлами).
 - В access-log `%b` — размер тела ответа (`gin.ResponseWriter.Size`), тогда как
   `aiohttp.AccessLogger` печатает все записанные байты вместе с заголовками;
   остальные директивы и формат строки совпадают.
@@ -560,9 +567,11 @@ curl --unix-socket /tmp/kvmd/kvmd.sock 'http://localhost/streamer/snapshot?save=
   интерполяция может отличаться.
 - `PollState` пока не устанавливает обработчик `SIGUSR2` (в Python он форсирует
   обновление `streamer`); триггеры `TriggerState`/`SetParams` работают.
-- Memsink поддерживает ABI v8 (ustreamer 6.55/PiKVM, `sharedSize=144`,
-  `key_requested`) и v11 (`sharedSize=176`, `client_magic`/`wants`); layout
-  определяется по version/размеру shm-объекта.
+- Memsink поддерживает ABI v7/v8 (`sharedSize=144`, `key_requested`: ustreamer
+  6.55 пишет v7, 6.56–6.61 — v8, PiKVM-образы встречаются на обоих) и v11
+  (`sharedSize=176`, `client_magic`/`wants`, 6.63+); layout определяется по
+  version/размеру shm-объекта. Промежуточный ABI v10 (ustreamer 6.62) не
+  поддерживается.
 - Go VNC принимает JPEG (encoding 21) вместе с quality; Python-версия отдаёт
   только Tight. Tight-поведение и quality совпадают.
 - VNCAuth не даёт пары user/password для kvmd, поэтому HID/streamer/WS идут

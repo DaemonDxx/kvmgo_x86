@@ -6,7 +6,7 @@
 
 - Ubuntu 24.04.4 LTS, x86_64;
 - capture: UVC `345f:2109`, `/dev/video0` (HDMI-источник не подключён);
-- ustreamer **6.55** (ABI memsink v8);
+- ustreamer **6.55** (ABI memsink v7; layout совпадает с v8 у 6.56–6.61);
 - TigerVNC Viewer **1.13.1**;
 - Go **1.27.4**;
 - CH9329 на `/dev/ttyUSB0` (физический чип не отвечает на GET_INFO; ввод
@@ -125,10 +125,11 @@ encoder**, а не нажатий в целевой ОС.
 
 ## Найденные и исправленные баги
 
-1. **Memsink ABI v8.** Go-клиент ожидал ABI v11 (`sharedSize=176`,
-   `client_magic`/`wants`), а ustreamer 6.55 использует v8 (`sharedSize=144`,
-   `key_requested`). TigerVNC подключался, но кадры не шли. Добавлена поддержка
-   обоих layout’ов и inference по размеру shm-объекта.
+1. **Memsink ABI v7/v8.** Go-клиент ожидал ABI v11 (`sharedSize=176`,
+   `client_magic`/`wants`), а ustreamer 6.55 использует ABI v7 (`sharedSize=144`,
+   `key_requested`; v6.56–6.61 — байт-идентичный v8). TigerVNC подключался, но
+   кадры не шли. Добавлена поддержка обоих layout’ов и inference по размеру
+   shm-объекта.
 2. **H264 sink offline.** Если H264 memsink существует, но энкодер не поднялся,
    клиент с H264 зависал навсегда. Теперь `WaitFrame` возвращает
    `ErrNotInitialized`, а VNC переключается на default source.

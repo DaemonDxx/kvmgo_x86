@@ -118,7 +118,8 @@ POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
 
 - ABI `us_memsink_shared_s` версии 11: 176 байт метаданных + data-область
   (`jpeg` 4 MiB, `h264` 2 MiB, `raw` 8 MiB); открытие через `/dev/shm/<obj>`,
-  `mmap`, `flock` с таймаутами.
+  `mmap`, `flock` с таймаутами. Legacy ABI v7/v8 (ustreamer 6.55–6.61,
+  144 байта, `key_requested`) поддержан тем же кодом.
 - `WaitFrame` повторяет `_wait_frame` из `ustreamer/python/src/ustreamer.c`:
   обновляет `client_magic`/`last_client_ts`, пропускает неизменившийся `id`,
   поддерживает `drop_same_frames`, выставляет `wants.key`.
