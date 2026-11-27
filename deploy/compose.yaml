@@ -17,9 +17,6 @@ services:
     devices:
       - "${VIDEO_DEVICE:-/dev/video0}:/dev/kvmd-video"
       - "${HID_DEVICE:-/dev/ttyUSB0}:/dev/kvmd-hid"
-    group_add:
-      - video
-      - dialout
     shm_size: "${SHM_SIZE:-512m}"
     volumes:
       - pikvm-config:/etc/kvmd

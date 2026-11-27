@@ -8,6 +8,7 @@ VNC_USER   ?= admin
 KVMD_PASS  ?= secret
 
 COMPOSE           ?= docker compose -f deploy/compose.yaml
+COMPOSE_ENV_FILE  ?= deploy/.env
 DOCKER_PLATFORMS  ?= linux/amd64,linux/arm64
 BUILDX_BUILDER    ?= pikvmgo-builder
 
@@ -79,24 +80,24 @@ docker-buildx: ## build backend and web for linux/amd64 + linux/arm64 (cache onl
 	docker buildx build --builder "$(BUILDX_BUILDER)" --platform $(DOCKER_PLATFORMS) --output=type=cacheonly \
 		-f deploy/docker/web.Dockerfile -t pikvmgo-web:multiarch .
 
-docker-up: ## start the stack (requires deploy/.env)
-	@test -f deploy/.env || { \
-		echo "deploy/.env is missing; copy deploy/.env.example and set the passwords" >&2; \
+docker-up: ## start the stack and wait for readiness
+	@test -f "$(COMPOSE_ENV_FILE)" || { \
+		echo "$(COMPOSE_ENV_FILE) is missing; copy deploy/.env.example and set the passwords" >&2; \
 		exit 1; \
 	}
-	$(COMPOSE) up -d --build
+	$(COMPOSE) --env-file "$(COMPOSE_ENV_FILE)" up -d --build --wait
 
 docker-down: ## stop the stack (named volumes are preserved)
-	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) down
+	$(COMPOSE) --env-file "$(COMPOSE_ENV_FILE)" down
 
 docker-logs: ## follow logs from both services
-	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) logs -f --tail=200
+	$(COMPOSE) --env-file "$(COMPOSE_ENV_FILE)" logs -f --tail=200
 
 docker-ps: ## show service and health status
-	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) ps
+	$(COMPOSE) --env-file "$(COMPOSE_ENV_FILE)" ps
 
 docker-restart: ## restart the backend service
-	KVMD_PASSWORD=compose VNC_PASSWORD=compose $(COMPOSE) restart pikvm
+	$(COMPOSE) --env-file "$(COMPOSE_ENV_FILE)" restart pikvm
 
 fmt:
 	gofmt -w .

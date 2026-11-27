@@ -12,21 +12,26 @@ Janus/WebRTC service: the KVM page uses the MJPEG/HTTP fallback.
 
 ## Quick start (Linux host)
 
-Requirements: Docker with Compose v2, a Linux host, `/dev/video0` (HDMI
-capture) and `/dev/ttyUSB0` (CH9329).
+Use a Linux host with Docker Engine and Compose v2. Set `VIDEO_DEVICE` to the
+HDMI capture device and `HID_DEVICE` to the CH9329 serial adapter. The default
+paths are `/dev/video0` and `/dev/ttyUSB0`. Use persistent device paths such
+as `/dev/v4l/by-id/…` or `/dev/serial/by-id/…` when available.
+
+From the repository root:
 
 ```sh
 cp deploy/.env.example deploy/.env
-$EDITOR deploy/.env          # set KVMD_PASSWORD and VNC_PASSWORD
-make docker-up
+${EDITOR:-vi} deploy/.env   # set both passwords and check the device paths
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build --wait
 ```
 
 Open `http://<host>/`, log in as `admin` (or `KVMD_USER`) and use the KVM page.
 The VNC page is available at `http://<host>/vnc/`; connect TigerVNC to
 `<host>::5900` with `VNC_PASSWORD`.
 
-To change the password, edit `.env` and run `make docker-up` again. The
-entrypoint regenerates `/etc/kvmd/htpasswd` and `/etc/kvmd/vncpasswd`.
+To change a password, edit `deploy/.env` and run the same Compose command.
+Compose recreates the backend with the new environment, then the entrypoint
+updates `/etc/kvmd/htpasswd` and `/etc/kvmd/vncpasswd`.
 
 ## Devices
 
@@ -40,7 +45,10 @@ Compose maps host devices to stable container paths:
 The entrypoint detects the GIDs of both devices at startup and adds the service
 users to matching groups. Therefore the host may use `video`, `dialout`,
 `plugdev`, or any other group name. The user must have permission to read and
-write both device nodes.
+write both device nodes. If a path is missing on the Docker host, Docker
+reports the missing mapping before startup. Inside the backend, the
+entrypoint checks that the mapped nodes are character devices and that the
+runtime `kvmd` user can read and write them.
 
 The image does not bind-mount `/dev`, `/usr/share/kvmd`, `/etc/kvmd` or any
 Python packages from the host. All userspace comes from the image; only the
@@ -86,7 +94,7 @@ kvmd:
 Then restart only the backend:
 
 ```sh
-docker compose -f deploy/compose.yaml restart pikvm
+docker compose --env-file deploy/.env -f deploy/compose.yaml restart pikvm
 ```
 
 ## What is intentionally absent
@@ -105,15 +113,15 @@ docker compose -f deploy/compose.yaml restart pikvm
 ## Health and operations
 
 ```sh
-make docker-ps
-make docker-logs
-make docker-config
-docker inspect --format '{{json .State.Health}}' "$(docker compose -f deploy/compose.yaml ps -q pikvm)"
+docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
+docker compose --env-file deploy/.env -f deploy/compose.yaml ps
+docker compose --env-file deploy/.env -f deploy/compose.yaml logs --tail=200 pikvm web
+docker compose --env-file deploy/.env -f deploy/compose.yaml exec pikvm /usr/local/bin/docker-healthcheck.sh
 ```
 
-The backend health check verifies both `/run/kvmd/kvmd.sock` (`/info`) and
-`/run/kvmd/ustreamer.sock` (`/state`). The web service starts only after the
-backend is healthy.
+The backend health check probes the kvmd, ustreamer and media HTTP sockets.
+KVMD can return HTTP 401 when authentication is enabled. The web service
+waits for backend readiness and then checks that nginx serves `/login/`.
 
 Restart recovery: stop/start the backend and confirm `/api/info` responds,
 MJPEG is visible on the KVM page, and TigerVNC still connects on 5900. For the
@@ -147,8 +155,8 @@ and Raspberry Pi-specific GPIO are not part of this image.
 ## Acceptance checks
 
 ```sh
-docker compose -f deploy/compose.yaml config
-docker compose -f deploy/compose.yaml up -d --build
+docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build --wait
 curl -i http://localhost/api/info
 curl -i http://localhost/api/ws          # HTTP 400/426 without an Upgrade header
 curl -i http://localhost/streamer/stream # MJPEG after login

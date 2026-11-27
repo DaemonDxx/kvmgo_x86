@@ -73,12 +73,10 @@ add_device_group() {
 for device in "$VIDEO_DEVICE_PATH" "$HID_DEVICE_PATH"; do
     [ -e "$device" ] || fail "required device is missing: $device"
     [ -c "$device" ] || fail "required device is not a character device: $device"
-    [ -r "$device" ] || fail "required device is not readable: $device"
-    [ -w "$device" ] || fail "required device is not writable: $device"
+    add_device_group kvmd "$device"
+    runuser -u kvmd -- /bin/sh -c '[ -r "$1" ] && [ -w "$1" ]' device-check "$device" || \
+        fail "kvmd needs read and write access to $device (check permissions on the mapped host device)"
 done
-
-add_device_group kvmd "$VIDEO_DEVICE_PATH"
-add_device_group kvmd "$HID_DEVICE_PATH"
 
 # Keep the service accounts in the same groups as the PiKVM packages: both
 # need access to the kvmd Unix sockets and ustreamer memsinks, while only

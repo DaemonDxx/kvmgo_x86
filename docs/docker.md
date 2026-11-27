@@ -82,8 +82,8 @@ and adds the appropriate service users to matching groups. This works with
 
 ```sh
 cp deploy/.env.example deploy/.env
-$EDITOR deploy/.env
-make docker-up
+${EDITOR:-vi} deploy/.env
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build --wait
 ```
 
 Required variables:
@@ -108,8 +108,8 @@ Optional variables:
 | `S6_OVERLAY_VERSION` | `3.2.3.2` | build-time s6-overlay release |
 
 Passwords are written into `/etc/kvmd/htpasswd` and `/etc/kvmd/vncpasswd` on
-every start. Editing `.env` and running `make docker-up` rotates them. The
-other files (`meta.yaml`, `web.css`, `override.yaml`) are seeded only when
+every start. Editing `deploy/.env` and rerunning the Compose command above
+rotates them. The other files (`meta.yaml`, `web.css`, `override.yaml`) are seeded only when
 missing, so user changes survive restarts.
 
 ### Custom streamer settings
@@ -150,10 +150,10 @@ packages are involved.
 ## Acceptance
 
 ```sh
-make docker-config
-make docker-up
-make docker-ps
-make docker-logs
+docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build --wait
+docker compose --env-file deploy/.env -f deploy/compose.yaml ps
+docker compose --env-file deploy/.env -f deploy/compose.yaml logs --tail=200
 
 curl -i http://<host>/                       # 200 or 302 /login/
 curl -i http://<host>/api/info               # 401 before login
@@ -162,8 +162,8 @@ curl -i http://<host>/streamer/stream        # MJPEG after login
 vncviewer <host>::5900                       # VNC password
 ```
 
-Backend health is reported only after both kvmd `/info` and ustreamer `/state`
-respond on their Unix sockets. The web service waits for that health state.
+Backend readiness checks the kvmd, ustreamer and media Unix sockets. The web
+service waits for backend readiness and checks the nginx login page.
 
 To run the live VNC acceptance against the container:
 
@@ -208,5 +208,5 @@ USB HID adapter. OTG/GPIO PiKVM hardware support is outside this deployment.
 | `/api/info` returns 502 | backend health; `ls -l /run/kvmd` inside container |
 | web UI loads but video is blank | `ustreamer` in logs; capture format (`--format=mjpeg` vs raw) |
 | VNC asks for password but rejects it | only the first 8 characters are used by VNCAuth |
-| HID does not respond | `/dev/kvmd-hid` permissions and CH9329 wiring; run `scripts/check_ch9329.py` on the host |
+| HID does not respond | Check the backend logs, the mapped `/dev/kvmd-hid` permissions and CH9329 wiring |
 | MJPEG request returns 401 | log in first; `/streamer/` is protected by nginx |

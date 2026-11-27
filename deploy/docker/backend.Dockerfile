@@ -122,7 +122,7 @@ RUN ln -sf kvmd /usr/bin/kvmd-htpasswd \
     && ln -sf kvmd /usr/bin/kvmd-helper-swapfiles \
     && ln -sf kvmd /usr/bin/kvmd-edidconf \
     && ln -sf kvmd /usr/bin/kvmd-nginx-mkconf \
-    && chmod 0755 /usr/local/bin/docker-entrypoint.sh \
+    && chmod 0755 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-healthcheck.sh \
     && find /etc/s6-overlay/s6-rc.d -type f -name run -exec chmod 0755 {} + \
     && mkdir -p /etc/kvmd/override.d /run/kvmd /var/log/kvmd \
     && chown -R kvmd:kvmd /etc/kvmd /run/kvmd /var/log/kvmd
@@ -130,9 +130,8 @@ RUN ln -sf kvmd /usr/bin/kvmd-htpasswd \
 VOLUME ["/etc/kvmd"]
 EXPOSE 5900
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-    CMD curl -s --unix-socket /run/kvmd/kvmd.sock -o /dev/null http://localhost/info \
-        && curl -fsS --unix-socket /run/kvmd/ustreamer.sock -o /dev/null http://localhost/state
+HEALTHCHECK --interval=15s --timeout=10s --start-period=30s --retries=5 \
+    CMD ["/usr/local/bin/docker-healthcheck.sh"]
 
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
