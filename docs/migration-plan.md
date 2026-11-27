@@ -141,7 +141,7 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 - [ ] `oled`, `watchdog`, `localhid`.
 - [x] `htpasswd`, `totp`, `override` — утилиты и общий dispatcher подкоманд в `cmd/kvmd`.
 - [x] `edidconf`: библиотека EDID, CLI, пресеты и управление `v4l2-ctl`.
-- [ ] `ngxmkconf`.
+- [x] `ngxmkconf`: `kvmd-nginx-mkconf` с оригинальным движком Mako.
 - [x] ~~`swctl`~~ — **вне scope** (управление switch).
 - [x] ~~`janus`~~ — **вне scope** (`janus` остаётся внешним по ADR-005).
 - [x] ~~Helper `remount`~~ — **вне scope** (PST/OTG).

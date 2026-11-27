@@ -18,7 +18,7 @@ GOLDEN_KVMD_DIR      ?= ../kvmd
 .PHONY: all build gen test lint fmt vet run clean docs golden golden-image golden-capture vnc-live vnc-live-fake \
 	vnc-live-container docker-config docker-build docker-buildx docker-up docker-down docker-logs docker-ps docker-restart
 
-COMPANION_BINS ?= kvmd-htpasswd kvmd-totp kvmd-override kvmd-media kvmd-vnc kvmd-helper-swapfiles kvmd-edidconf
+COMPANION_BINS ?= kvmd-htpasswd kvmd-totp kvmd-override kvmd-media kvmd-vnc kvmd-helper-swapfiles kvmd-edidconf kvmd-nginx-mkconf
 
 all: build
 

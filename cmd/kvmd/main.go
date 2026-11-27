@@ -11,6 +11,7 @@ import (
 	"github.com/pikvm/pikvmgo/internal/apps/edidconf"
 	"github.com/pikvm/pikvmgo/internal/apps/htpasswd"
 	"github.com/pikvm/pikvmgo/internal/apps/media"
+	"github.com/pikvm/pikvmgo/internal/apps/ngxmkconf"
 	"github.com/pikvm/pikvmgo/internal/apps/override"
 	"github.com/pikvm/pikvmgo/internal/apps/swapfiles"
 	"github.com/pikvm/pikvmgo/internal/apps/totp"
@@ -26,6 +27,7 @@ var commands = map[string]func([]string) int{
 	"vnc":              vnc.Run,
 	"helper-swapfiles": swapfiles.Run,
 	"edidconf":         edidconf.Run,
+	"nginx-mkconf":     ngxmkconf.Run,
 }
 
 func main() {

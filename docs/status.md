@@ -420,10 +420,12 @@ make golden-capture    # пересъёмка эталонов (нужен Docke
 Обычный `go test ./...` golden-тесты не запускает (build tag `golden`), для них
 есть отдельная цель и отдельный job в `.github/workflows/golden.yml`.
 
-## Ещё не реализовано (следующие шаги)
+## Утилиты `ngxmkconf`, `edidconf` и `swapfiles`
 
-- `oled`, `watchdog`, `localhid`.
-- `ngxmkconf`.
+`kvmd-nginx-mkconf [--print] INPUT OUTPUT` использует штатные параметры
+KVMD и рендерит шаблон через Python 3 с Mako. Пакет `python3-mako` есть
+в backend-образе. Для запуска команды после локальной сборки нужно
+установить Mako для используемого `python3`.
 
 `kvmd-edidconf` реализован: hex/bin и stdin/stdout, редактор полей,
 CEA-аудио, пресеты, импорт OUT2 и применение через `v4l2-ctl`.
@@ -431,6 +433,10 @@ CEA-аудио, пресеты, импорт OUT2 и применение чер
 через подставной исполнитель. Проверка на физическом видеозахвате остаётся отдельной приёмкой.
 
 `kvmd-helper-swapfiles` реализован через Linux `renameat2(RENAME_EXCHANGE)`.
+
+## Ещё не реализовано (следующие шаги)
+
+- `oled`, `watchdog`, `localhid`.
 
 ## Вне scope
 

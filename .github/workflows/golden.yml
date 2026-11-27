@@ -17,6 +17,11 @@ jobs:
           cache: true
       - name: Run golden tests
         run: go test -tags golden -run TestGolden -count=1 ./internal/apps/kvmd
+      - name: Verify nginx templates with Mako
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-mako
+          PATH=/usr/bin:$PATH "$(command -v go)" test -run '^TestMakoCompatibility$' -count=1 ./internal/apps/ngxmkconf
 
   capture:
     name: Re-capture canon from Python kvmd
