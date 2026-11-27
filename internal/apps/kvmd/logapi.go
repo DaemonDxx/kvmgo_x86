@@ -50,12 +50,18 @@ func (api *logAPI) stream(c *gin.Context) error {
 	c.Header("Content-Type", "text/plain")
 	c.Status(http.StatusOK)
 	flusher, _ := c.Writer.(http.Flusher)
+	if follow && flusher != nil {
+		// Let the client establish the stream even when there is no history.
+		flusher.Flush()
+	}
 	for record := range records {
-		fmt.Fprintf(c.Writer, "[%s %s] --- %s\r\n",
+		if _, err := fmt.Fprintf(c.Writer, "[%s %s] --- %s\r\n",
 			record.DT.Format("2006-01-02 15:04:05"),
 			record.Service,
 			record.Msg,
-		)
+		); err != nil {
+			return nil // The client disconnected or the stream became unwritable.
+		}
 		if flusher != nil {
 			flusher.Flush()
 		}

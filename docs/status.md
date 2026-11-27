@@ -350,7 +350,9 @@ kvmd (как Python), VeNCrypt/Plain и X509Plain прокидывают credent
 
 - `GET /log?seek=<сек>&follow=0|1` — потоковый `text/plain` с записями
   `[YYYY-mm-dd HH:MM:SS unit] --- message`;
-- источник — `journalctl --output=json --priority=debug --boot --unit 'kvmd*'`;
+- по умолчанию источник — `journalctl --output=json --priority=debug --boot --unit 'kvmd*'`;
+- в Docker `kvmd.log_reader.s6_dir` указывает на журнал `s6-log`. Он поддерживает
+  историю, `seek` и чтение новых записей при ротации в режиме `follow`;
   `seek` транслируется в `--since "<N> seconds ago"`, `follow` — в `--follow`;
 - при `kvmd.log_reader.enabled=false` эндпоинт отвечает `400`
   `LogReaderDisabledError`;

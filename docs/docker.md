@@ -165,6 +165,11 @@ vncviewer <host>::5900                       # VNC password
 Backend readiness checks the kvmd, ustreamer and media Unix sockets. The web
 service waits for backend readiness and checks the nginx login page.
 
+The backend uses `s6-log` to store KVMD, media and VNC logs in
+`/var/log/kvmd` and also forwards them to `docker compose logs`. The web UI
+reads the current file and up to five archives through `/api/log`. Logs in
+this directory are retained until the backend container is recreated.
+
 To run the live VNC acceptance against the container:
 
 ```sh

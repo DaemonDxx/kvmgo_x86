@@ -71,7 +71,10 @@ func MakeScheme() Scheme {
 				},
 			},
 
-			"log_reader": Scheme{"enabled": O(true, validators.Bool)},
+			"log_reader": Scheme{
+				"enabled": O(true, validators.Bool),
+				"s6_dir":  O("", validators.AbsPath).E(""),
+			},
 			"prometheus": Scheme{"auth": Scheme{"enabled": O(true, validators.Bool)}},
 
 			"hid": Scheme{

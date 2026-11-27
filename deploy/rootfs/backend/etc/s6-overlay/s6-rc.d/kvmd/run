@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /command/s6-setuidgid kvmd /usr/bin/kvmd --run
+exec /command/s6-setuidgid kvmd /usr/bin/kvmd --run 2>&1

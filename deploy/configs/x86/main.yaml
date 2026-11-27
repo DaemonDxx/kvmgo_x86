@@ -22,6 +22,9 @@ kvmd:
     msd:
         type: disabled
 
+    log_reader:
+        s6_dir: /var/log/kvmd
+
     streamer:
         forever: true
         # MJPEG passthrough: ustreamer copies the capture card's JPEG frames

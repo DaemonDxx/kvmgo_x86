@@ -155,12 +155,12 @@ func NewWithLogReader(
 	}
 
 	if lr == nil {
-		enabled := true
-		if logReaderCfg := kvmdCfg.Section("log_reader"); logReaderCfg != nil {
-			enabled = logReaderCfg.Bool("enabled")
-		}
-		if enabled {
+		logReaderCfg := kvmdCfg.Section("log_reader")
+		if logReaderCfg == nil || logReaderCfg.Bool("enabled") {
 			lr = NewLogReader()
+			if logReaderCfg != nil {
+				lr.s6Dir = logReaderCfg.String("s6_dir")
+			}
 		}
 	}
 

@@ -14,7 +14,7 @@ import (
 	"unicode"
 )
 
-// Record is a single systemd journal entry.
+// Record is a single service log entry.
 type Record struct {
 	DT      time.Time
 	Service string
@@ -25,9 +25,10 @@ type Record struct {
 // that tests can avoid a real journald.
 type journalRunner func(ctx context.Context, args ...string) (io.ReadCloser, error)
 
-// LogReader reads the systemd journal for kvmd services.
+// LogReader reads service logs from journalctl or a container's s6 log directory.
 type LogReader struct {
-	run journalRunner
+	run   journalRunner
+	s6Dir string
 }
 
 // NewLogReader builds a LogReader backed by the journalctl command.
@@ -50,9 +51,13 @@ func (e *LogReaderDisabledError) ErrorName() string { return "LogReaderDisabledE
 // StatusCode reports the HTTP status for the disabled log reader.
 func (e *LogReaderDisabledError) StatusCode() int { return 400 }
 
-// PollLog streams journal records for kvmd units. When follow is true the
-// returned channel stays open until ctx is cancelled or journalctl exits.
+// PollLog streams service records. When follow is true the returned channel
+// stays open until ctx is cancelled or the log source stops.
 func (r *LogReader) PollLog(ctx context.Context, seek int, follow bool) (<-chan Record, error) {
+	if r.s6Dir != "" {
+		return pollS6Log(ctx, r.s6Dir, seek, follow)
+	}
+
 	args := []string{
 		"--output=json",
 		"--priority=debug",
