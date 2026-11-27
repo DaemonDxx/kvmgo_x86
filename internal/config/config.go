@@ -164,6 +164,10 @@ func (s *Section) Unpack(ignore ...string) map[string]any {
 
 // Make resolves main+override against scheme.
 func Make(main, override map[string]any, scheme Scheme) (*Section, error) {
+	return makeSection(main, override, scheme, "")
+}
+
+func makeSection(main, override map[string]any, scheme Scheme, path string) (*Section, error) {
 	if main == nil {
 		main = map[string]any{}
 	}
@@ -174,30 +178,61 @@ func Make(main, override map[string]any, scheme Scheme) (*Section, error) {
 	for _, key := range sortedKeys(scheme) {
 		switch node := scheme[key].(type) {
 		case Option:
-			value, err := resolveOption(key, node, main, override)
+			value, opt, err := resolveOption(path, key, node, main, override)
 			if err != nil {
 				return nil, err
 			}
 			sec.values[key] = value
-			sec.options[key] = node
+			sec.options[key] = opt
 			sec.order = append(sec.order, key)
 		case Scheme:
-			mainSub, _ := main[key].(map[string]any)
-			ovSub, _ := override[key].(map[string]any)
-			sub, err := Make(mainSub, ovSub, node)
+			mainSub, err := subMap(main, key, path, "main")
+			if err != nil {
+				return nil, err
+			}
+			ovSub, err := subMap(override, key, path, "override")
+			if err != nil {
+				return nil, err
+			}
+			sub, err := makeSection(mainSub, ovSub, node, joinPath(path, key))
 			if err != nil {
 				return nil, err
 			}
 			sec.values[key] = sub
 			sec.order = append(sec.order, key)
 		default:
-			return nil, fmt.Errorf("incorrect scheme definition for key %q: %T", key, scheme[key])
+			return nil, fmt.Errorf("incorrect scheme definition for key %q: %T", joinPath(path, key), scheme[key])
 		}
 	}
 	return sec, nil
 }
 
-func resolveOption(key string, opt Option, main, override map[string]any) (any, error) {
+func joinPath(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "/" + key
+}
+
+// subMap returns a nested section or an empty map. A non-dict node is a
+// configuration error, like Python's make_config.
+func subMap(root map[string]any, key, path, source string) (map[string]any, error) {
+	value, ok := root[key]
+	if !ok || value == nil {
+		return map[string]any{}, nil
+	}
+	sub, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("the node '%s' of %s must be a dictionary", joinPath(path, key), source)
+	}
+	return sub, nil
+}
+
+// resolveOption returns the validated value and the option with its default
+// replaced by the main.yaml value. The updated option must be stored in the
+// section: Python's -M dump compares values against this main-derived default,
+// so options coming from main.yaml must not look "changed".
+func resolveOption(path, key string, opt Option, main, override map[string]any) (any, Option, error) {
 	if mv, ok := main[key]; ok && !reflect.DeepEqual(opt.Default, mv) {
 		opt.Default = mv
 	}
@@ -207,18 +242,18 @@ func resolveOption(key string, opt Option, main, override map[string]any) (any, 
 	}
 	switch {
 	case opt.IfNoneSet && value == nil:
-		return opt.IfNone, nil
+		return opt.IfNone, opt, nil
 	case opt.IfEmptySet && isEmpty(value):
-		return opt.IfEmpty, nil
+		return opt.IfEmpty, opt, nil
 	default:
 		if opt.Type == nil {
-			return nil, fmt.Errorf("option %q has no validator", key)
+			return nil, opt, fmt.Errorf("option '%s' has no validator", joinPath(path, key))
 		}
 		v, err := opt.Type(value)
 		if err != nil {
-			return nil, fmt.Errorf("invalid value %v for key %q: %w", value, key, err)
+			return nil, opt, fmt.Errorf("Invalid value %v for key '%s': %w", value, joinPath(path, key), err)
 		}
-		return v, nil
+		return v, opt, nil
 	}
 }
 

@@ -35,6 +35,12 @@ func TestDumpHintedValues(t *testing.T) {
 				"vendor_id":      0x1234,
 				"device_version": -1,
 			},
+		},
+	}
+	override := map[string]any{
+		"kvmd": map[string]any{
+			"server": map[string]any{"unix_mode": 0o640},
+			"otg":    map[string]any{"vendor_id": 0x2222},
 			"gpio": map[string]any{
 				"view": map[string]any{
 					"table": []any{
@@ -44,7 +50,7 @@ func TestDumpHintedValues(t *testing.T) {
 			},
 		},
 	}
-	cfg, err := Make(main, nil, dumpTestScheme())
+	cfg, err := Make(main, override, dumpTestScheme())
 	if err != nil {
 		t.Fatalf("Make() error: %v", err)
 	}
@@ -55,33 +61,29 @@ func TestDumpHintedValues(t *testing.T) {
 	t.Log(out)
 
 	for _, want := range []string{
-		"unix_mode: 0o600",
-		"vendor_id: 0x1234",
+		"unix_mode: 0o640",
+		"vendor_id: 0x2222",
 		"product_id: 0x104",
 		"device_version: -1",
+		"### Default: 0o600",
+		"### Default: 0x1234",
+		"### Default: []",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("dump has no %q:\n%s", want, out)
 		}
 	}
+	if strings.Contains(out, "product_id: 0x104 ### Default") {
+		t.Fatalf("unchanged product_id got a default comment:\n%s", out)
+	}
 
-	var tableLine string
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "table:") {
-			tableLine = line
-			break
-		}
+	// Python's INLINED_ITEMS keeps the sequence block-style and only inlines
+	// its items, so the table must not be a single flow line.
+	if strings.Contains(out, "table: [") {
+		t.Fatalf("table is rendered as a single flow line:\n%s", out)
 	}
-	if tableLine == "" {
-		t.Fatalf("dump has no table:\n%s", out)
-	}
-	for _, want := range []string{"{", "[", "label", "A"} {
-		if !strings.Contains(tableLine, want) {
-			t.Fatalf("table is not inlined (%q):\n%s", tableLine, out)
-		}
-	}
-	if strings.Contains(out, "table:\n") {
-		t.Fatalf("table was rendered as a block:\n%s", out)
+	if !strings.Contains(out, "- {") || !strings.Contains(out, "label: A") {
+		t.Fatalf("table items are not inlined:\n%s", out)
 	}
 }
 
@@ -89,10 +91,19 @@ func TestDumpOnlyChangedHints(t *testing.T) {
 	main := map[string]any{
 		"kvmd": map[string]any{
 			"server": map[string]any{"unix_mode": 0o600},
-			"otg":    map[string]any{"vendor_id": 0x1234},
+			"otg": map[string]any{
+				"vendor_id":      0x1234,
+				"device_version": 42,
+			},
 		},
 	}
-	cfg, err := Make(main, nil, dumpTestScheme())
+	override := map[string]any{
+		"kvmd": map[string]any{
+			"server": map[string]any{"unix_mode": 0o640},
+			"otg":    map[string]any{"product_id": 0x9999},
+		},
+	}
+	cfg, err := Make(main, override, dumpTestScheme())
 	if err != nil {
 		t.Fatalf("Make() error: %v", err)
 	}
@@ -100,12 +111,17 @@ func TestDumpOnlyChangedHints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Dump() error: %v", err)
 	}
-	for _, want := range []string{"unix_mode: 0o600", "vendor_id: 0x1234"} {
+
+	// Values coming from main.yaml are defaults, so only override values are
+	// shown (Python dumper compares against option.default).
+	for _, want := range []string{"unix_mode: 0o640", "product_id: 0x9999"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("changed dump has no %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "product_id") {
-		t.Fatalf("unchanged product_id is present:\n%s", out)
+	for _, unwanted := range []string{"vendor_id", "device_version"} {
+		if strings.Contains(out, unwanted) {
+			t.Fatalf("main-only %q is present in the changed dump:\n%s", unwanted, out)
+		}
 	}
 }
