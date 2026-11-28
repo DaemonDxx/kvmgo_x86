@@ -21,9 +21,10 @@ type Client struct {
 	src  *Source
 	pure bool
 
-	queue     chan *memsink.Frame
-	done      chan struct{}
-	closeOnce sync.Once
+	queue         chan *memsink.Frame
+	waitingForKey bool // only accessed by the source goroutine
+	done          chan struct{}
+	closeOnce     sync.Once
 }
 
 func newClient(ws Sender, src *Source, pure bool) *Client {
@@ -39,8 +40,12 @@ func newClient(ws Sender, src *Source, pure bool) *Client {
 // enqueue puts a frame into the client queue without blocking. Overflow
 // clears the queue and returns false so the source can request a keyframe.
 func (c *Client) enqueue(frame *memsink.Frame) bool {
+	if c.waitingForKey && !frame.Key {
+		return true
+	}
 	select {
 	case c.queue <- frame:
+		c.waitingForKey = false
 		return true
 	default:
 	}
@@ -48,6 +53,14 @@ func (c *Client) enqueue(frame *memsink.Frame) bool {
 		select {
 		case <-c.queue:
 		default:
+			if c.src.isDiff() {
+				if frame.Key {
+					c.queue <- frame
+					c.waitingForKey = false
+					return true
+				}
+				c.waitingForKey = true
+			}
 			return false
 		}
 	}

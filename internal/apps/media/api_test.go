@@ -226,6 +226,30 @@ func TestWSRejectsUnknownVideo(t *testing.T) {
 	}
 }
 
+func TestWSProfileChanges(t *testing.T) {
+	reader := newFakeReaderFormat(ustreamer.FormatH264)
+	source := newTestSource(formatH264, ustreamer.FormatH264, reader)
+	app := newApp(map[string]*Source{formatH264: source}, testLogger())
+	source.profileChanged = func() { app.mediaChanged <- struct{}{} }
+	sock := startTestServer(t, app)
+	conn := dialWS(t, sock, "/ws")
+	_, initial := readTextEvent(t, conn)
+	if len(initial["video"].(map[string]any)) != 0 {
+		t.Fatalf("advertised profile before any SPS: %v", initial)
+	}
+	for _, level := range []struct {
+		byteValue byte
+		profile   string
+	}{{0x28, "640028"}, {0x1f, "64001F"}} {
+		reader.push(&memsink.Frame{Key: true, Data: []byte{0, 0, 0, 1, 0x67, 0x64, 0, level.byteValue, 0xff}})
+		kind, info := readTextEvent(t, conn)
+		h264 := info["video"].(map[string]any)[formatH264].(map[string]any)
+		if kind != eventMedia || h264["profile_level_id"] != level.profile {
+			t.Fatalf("unexpected media event: %q %v", kind, info)
+		}
+	}
+}
+
 func TestWSPureMode(t *testing.T) {
 	reader := newFakeReader()
 	source := newTestSource(formatJPEG, ustreamer.FormatJPEG, reader)

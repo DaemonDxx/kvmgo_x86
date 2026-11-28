@@ -22,11 +22,12 @@ type openFunc func() (Reader, error)
 
 // Source owns one video format, its reader goroutine and the attached clients.
 type Source struct {
-	name   string
-	format int
-	meta   map[string]any
-	open   openFunc
-	logger *slog.Logger
+	name           string
+	format         int
+	meta           map[string]any
+	open           openFunc
+	logger         *slog.Logger
+	profileChanged func()
 
 	idleDelay  time.Duration
 	retryDelay time.Duration
@@ -34,6 +35,7 @@ type Source struct {
 	mu          sync.Mutex
 	clients     map[*Client]struct{}
 	keyRequired bool
+	h264Profile string
 }
 
 func newSource(name string, format int, meta map[string]any, open openFunc, logger *slog.Logger) *Source {
@@ -56,6 +58,28 @@ func newSource(name string, format int, meta map[string]any, open openFunc, logg
 }
 
 func (s *Source) isDiff() bool { return s.format == ustreamer.FormatH264 }
+
+func (s *Source) metadata() (map[string]any, bool) {
+	if s.profileChanged == nil {
+		return s.meta, true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.h264Profile == "" {
+		return nil, false
+	}
+	return map[string]any{"profile_level_id": s.h264Profile}, true
+}
+
+func (s *Source) setH264Profile(profile string) {
+	s.mu.Lock()
+	changed := s.h264Profile != profile
+	s.h264Profile = profile
+	s.mu.Unlock()
+	if changed {
+		s.profileChanged()
+	}
+}
 
 func (s *Source) addClient(c *Client) {
 	s.mu.Lock()
@@ -94,7 +118,7 @@ func (s *Source) setKeyRequired(value bool) {
 func (s *Source) wantsKey() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.keyRequired
+	return s.keyRequired || (s.profileChanged != nil && s.h264Profile == "")
 }
 
 func (s *Source) requestKeyframe() {
@@ -103,11 +127,11 @@ func (s *Source) requestKeyframe() {
 	}
 }
 
-// run is the single reader goroutine of the source. It never opens the sink
-// while there are no clients.
+// run uses one reader for all clients. H.264 is also monitored for codec
+// parameters so they are available when a client connects.
 func (s *Source) run(ctx context.Context) {
 	for ctx.Err() == nil {
-		if !s.hasClients() {
+		if s.profileChanged == nil && !s.hasClients() {
 			if !sleepContext(ctx, s.idleDelay) {
 				return
 			}
@@ -126,6 +150,9 @@ func (s *Source) run(ctx context.Context) {
 
 		s.logger.Info("streaming", "source", s.name)
 		err = s.readLoop(ctx, reader)
+		if s.profileChanged != nil {
+			s.setH264Profile("")
+		}
 		if closeErr := reader.Close(); closeErr != nil {
 			s.logger.Warn("can't close memsink", "source", s.name, "err", closeErr)
 		}
@@ -143,20 +170,27 @@ func (s *Source) run(ctx context.Context) {
 }
 
 func (s *Source) readLoop(ctx context.Context, reader Reader) error {
-	for ctx.Err() == nil && s.hasClients() {
+	lastFrame := time.Now()
+	for ctx.Err() == nil && (s.profileChanged != nil || s.hasClients()) {
 		keyRequired := s.isDiff() && s.wantsKey()
 		frame, err := reader.WaitFrame(keyRequired)
 		if err != nil {
-			if errors.Is(err, memsink.ErrNoData) {
+			if errors.Is(err, memsink.ErrNoData) && (s.profileChanged == nil || time.Since(lastFrame) < 3*time.Second) {
 				continue
 			}
 			return err
 		}
+		lastFrame = time.Now()
 		if err := ustreamer.CheckFormat(s.format, frame.Format); err != nil {
 			return err
 		}
 		if frame.Key {
 			s.setKeyRequired(false)
+			if s.profileChanged != nil {
+				if profile := profileLevelID(frame.Data); profile != "" {
+					s.setH264Profile(profile)
+				}
+			}
 		}
 		for _, client := range s.clientsSnapshot() {
 			if !client.enqueue(frame) {

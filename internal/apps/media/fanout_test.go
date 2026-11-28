@@ -153,7 +153,7 @@ func TestSourceFanoutToSeveralClients(t *testing.T) {
 }
 
 func TestClientQueueOverflow(t *testing.T) {
-	source := newTestSource(formatJPEG, ustreamer.FormatJPEG, newFakeReader())
+	source := newTestSource(formatH264, ustreamer.FormatH264, newFakeReaderFormat(ustreamer.FormatH264))
 	client := newClient(newFakeSender(), source, false)
 	frame := &memsink.Frame{ID: 1, Data: []byte("X")}
 
@@ -170,6 +170,15 @@ func TestClientQueueOverflow(t *testing.T) {
 	}
 	if got := len(client.queue); got != 0 {
 		t.Fatalf("queue was not flushed: %d", got)
+	}
+	client.enqueue(frame)
+	if got := len(client.queue); got != 0 {
+		t.Fatalf("queued delta before resync: %d", got)
+	}
+	client.enqueue(&memsink.Frame{Key: true})
+	client.enqueue(frame)
+	if got := len(client.queue); got != 2 {
+		t.Fatalf("queue did not resume at IDR: %d", got)
 	}
 }
 

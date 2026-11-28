@@ -11,3 +11,13 @@ kvmd:
             - -fps={desired_fps}
             - -bitrate={h264_bitrate}
             - -gop={h264_gop}
+
+media:
+    memsink:
+        h264:
+            sink: "kvmd::ffmpeg::h264"
+
+vnc:
+    memsink:
+        h264:
+            sink: "kvmd::ffmpeg::h264"

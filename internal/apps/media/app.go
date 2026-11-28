@@ -31,7 +31,8 @@ type App struct {
 	logger *slog.Logger
 	srv    *htserver.Server
 
-	sources map[string]*Source
+	sources      map[string]*Source
+	mediaChanged chan struct{}
 
 	clientMu sync.Mutex
 	clients  map[*htserver.WsSession]*Client
@@ -57,7 +58,7 @@ func New(cfg *config.Section, logger *slog.Logger) (*App, error) {
 		meta   map[string]any
 	}{
 		{formatJPEG, ustreamer.FormatJPEG, map[string]any{}},
-		{formatH264, ustreamer.FormatH264, map[string]any{"profile_level_id": "42E01F"}},
+		{formatH264, ustreamer.FormatH264, map[string]any{}},
 	}
 
 	sources := map[string]*Source{}
@@ -87,7 +88,16 @@ func New(cfg *config.Section, logger *slog.Logger) (*App, error) {
 			logger,
 		)
 	}
-	return newApp(sources, logger), nil
+	app := newApp(sources, logger)
+	if source := sources[formatH264]; source != nil {
+		source.profileChanged = func() {
+			select {
+			case app.mediaChanged <- struct{}{}:
+			default:
+			}
+		}
+	}
+	return app, nil
 }
 
 func newApp(sources map[string]*Source, logger *slog.Logger) *App {
@@ -96,10 +106,11 @@ func newApp(sources map[string]*Source, logger *slog.Logger) *App {
 	}
 	gin.SetMode(gin.ReleaseMode)
 	app := &App{
-		logger:  logger,
-		srv:     htserver.New(nil, logger),
-		sources: sources,
-		clients: map[*htserver.WsSession]*Client{},
+		logger:       logger,
+		srv:          htserver.New(nil, logger),
+		sources:      sources,
+		mediaChanged: make(chan struct{}, 1),
+		clients:      map[*htserver.WsSession]*Client{},
 	}
 	app.registerAPI()
 	return app
@@ -111,7 +122,9 @@ func (a *App) Server() *htserver.Server { return a.srv }
 func (a *App) mediaInfo() map[string]any {
 	video := make(map[string]any, len(a.sources))
 	for name, source := range a.sources {
-		video[name] = source.meta
+		if meta, available := source.metadata(); available {
+			video[name] = meta
+		}
 	}
 	return map[string]any{mediaTypeVideo: video}
 }
@@ -181,6 +194,7 @@ func (a *App) Serve(ctx context.Context, cfg htserver.RunConfig) error {
 	defer cancel()
 
 	var readers sync.WaitGroup
+	readers.Go(func() { a.sendMediaUpdates(ctx) })
 	for _, source := range a.sources {
 		readers.Add(1)
 		go func(source *Source) {
@@ -204,4 +218,22 @@ func (a *App) Serve(ctx context.Context, cfg htserver.RunConfig) error {
 	<-closed
 	readers.Wait()
 	return err
+}
+
+func (a *App) sendMediaUpdates(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.mediaChanged:
+			info := a.mediaInfo()
+			var sends sync.WaitGroup
+			for _, ws := range a.srv.Sessions() {
+				if pure, _ := ws.Kwargs()["pure"].(bool); !pure {
+					sends.Go(func() { _ = ws.SendEvent(eventMedia, info) })
+				}
+			}
+			sends.Wait()
+		}
+	}
 }
