@@ -318,7 +318,7 @@ Make, nginx, пакетов KVMD и systemd-юнитов приложения н
 - **`NBD`, `PST`, `pstrun`** — нужны только для MSD `otg`, switch и alerts,
   которые уже вне scope.
 - **`swctl`** — управление KVM-свитчем не требуется.
-- **`janus` / WebRTC** — исключены из штатного Docker-стека; видео в браузере идёт через MJPEG.
+- **`janus` / WebRTC** — исключены из штатного Docker-стека; по умолчанию видео в браузере идёт через MJPEG, Direct H.264 доступен через VAAPI-оверлей без Janus.
 - **Helper `remount`** — обслуживает PST/OTG; `swapfiles` пока остаётся в плане.
 - **Внешние auth-бэкенды** `http`/`ldap`/`pam`/`radius`/`onetime`; остаются
   `htpasswd` и `forbidden`.

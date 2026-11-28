@@ -219,8 +219,8 @@ unit-тесты парсера раскладок/keysym/printer и TCP-эхо.
     aarch64 (обе раскладки дают `sizeof == 176`); golden-векторы x87 лежат в
     `testdata/longdouble.json`;
 - HTTP `GET /` отдаёт `{"media":{"video":{...}}}` только для форматов с
-  непустым `media.memsink.<fmt>.sink`; для `h264` добавляется
-  `profile_level_id: 42E01F`;
+  непустым `media.memsink.<fmt>.sink`; для `h264` `profile_level_id`
+  извлекается из SPS первого keyframe (Annex-B) и отсутствует до него;
 - WS `/ws`:
   - `?video=jpeg|h264` — pure-режим: только сырые binary-кадры, без события
     `media`, `op 0` игнорируется;
@@ -229,7 +229,8 @@ unit-тесты парсера раскладок/keysym/printer и TCP-эхо.
   - `op 1` запрашивает keyframe для diff-формата (H264);
 - fanout: один reader на формат, очередь клиента 32 кадра; переполнение
   очищает очередь и выставляет `keyRequired`, H264 delta-кадры не отправляются
-  до keyframe; при отсутствии клиентов sink не открывается;
+  до keyframe; при отсутствии клиентов JPEG-sink не открывается, а H264-reader
+  работает, чтобы получить SPS и отдать `profile_level_id` при подключении;
 - `GET`/WS не требуют авторизации, как и Python media (Unix-сокет).
 
 Тесты: layout/ABI, x87 и binary128 golden, Linux shm-тесты, API/fanout,
@@ -251,6 +252,9 @@ media:
 ```bash
 kvmd-media --run          # или kvmd media --run
 ```
+
+В VAAPI-оверлее sink называется `kvmd::ffmpeg::h264`; его публикует
+`kvmd-h264`, а читают `kvmd-media` и `kvmd-vnc`.
 
 ### VNC
 

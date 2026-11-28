@@ -8,7 +8,9 @@ This directory contains the two-service Compose stack:
 
 The backend and web containers share the `pikvm-run` volume (`/run/kvmd`), so
 nginx proxies to kvmd, media and ustreamer over Unix sockets. There is no
-Janus/WebRTC service: the KVM page uses the MJPEG/HTTP fallback.
+Janus/WebRTC service: the KVM page uses Direct H.264 over WebCodecs when the
+VAAPI overlay is enabled, and MJPEG/HTTP otherwise or when the browser cannot
+decode H.264.
 
 ## Quick start (Linux host)
 
@@ -74,9 +76,14 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.v
 ```
 
 With the overlay enabled, kvmd supervises `kvmd-h264` alongside uStreamer.
-The encoder reads the uStreamer JPEG memsink
-and publishes 1080p H.264 frames to `kvmd::ffmpeg::h264`. The web UI continues
-serving MJPEG while the H.264 memsink is being integrated with the clients.
+The encoder reads the uStreamer JPEG memsink and publishes H.264 to
+`kvmd::ffmpeg::h264` for the browser and compatible VNC clients. In the KVM
+page, select **Direct H.264** over HTTPS or through a localhost tunnel.
+The browser falls back to MJPEG if the H.264 stream stays unavailable or if
+the browser has no H.264 WebCodecs support (for example, Chromium builds
+without proprietary codecs). Use Google Chrome or Edge for Direct H.264.
+VNC clients that negotiate H.264 use the H.264 sink; Tight/JPEG clients use
+the JPEG stream.
 With an active HDMI source, check the GPU-encoded sink by dumping a few frames:
 
 ```sh
@@ -88,6 +95,12 @@ The encoder repeats the last JPEG while the screen is static. At 30 fps,
 a 30-frame GOP lets new clients join from a keyframe approximately once
 per second.
 
+For a repeatable check on a Linux host with a VAAPI render node, run
+`make h264-live`. It builds the VAAPI backend and client image, then checks
+VNC Tight/JPEG/H.264, Direct H.264 in Google Chrome, and the MJPEG fallback
+in Chromium without H.264 codecs. Set `VAAPI_DEVICE` if the render node is
+not `/dev/dri/renderD128`.
+
 The authenticated `POST /api/streamer/set_params` accepts these starting
 profiles. Send all four query parameters in one request.
 
@@ -96,8 +109,8 @@ profiles. Send all four query parameters in one request.
 | Full HD (default) | `1920x1080` | 30 | 4000 | 30 |
 | Lower bandwidth | `1280x720` | 30 | 2000 | 30 |
 
-Bitrate and GOP changes restart the H.264 encoder. Resolution and frame rate
-also apply to the capture process. To change the startup defaults, set
+Bitrate and GOP changes restart only the H.264 encoder. Resolution and frame
+rate also apply to the capture process. To change the startup defaults, set
 `kvmd.streamer.resolution.default` and `kvmd.streamer.h264_bitrate.default`
 in the usual `/etc/kvmd/override.yaml`.
 
@@ -146,9 +159,10 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml restart pikvm
 
 ## What is intentionally absent
 
-- **Janus/WebRTC and audio** — out of scope. The frontend detects
-  `features.h264=false` and falls back to MJPEG. `kvmd-media` is still running
-  with the JPEG sink, but there is no H.264 memsink to decode.
+- **Janus/WebRTC and audio** — out of scope. Direct H.264 uses the WebCodecs
+  path (`kvmd-media`) and does not need Janus. Without the VAAPI overlay,
+  `features.h264=false` and the frontend stays on MJPEG. A browser without
+  H.264 WebCodecs also falls back to MJPEG.
 - **noVNC/websockify** — VNC is a native RFB service on TCP 5900.
 - **TLS** — nginx listens on plain HTTP/80. Put a TLS terminator in front if the
   device is reachable from an untrusted network. VNC uses VNCAuth with

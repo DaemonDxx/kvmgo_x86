@@ -38,7 +38,7 @@ sockets.
 | Architecture | all-in-one `pikvm` backend + separate `web` nginx |
 | Frontend | vendored `pikvm/kvmd` v4.234 (`third_party/pikvm-v4.234/`) |
 | ustreamer | v6.67, memsink ABI v11, raw buffers sized for 4K |
-| Janus/WebRTC | **not included**; KVM page uses MJPEG |
+| Janus/WebRTC | **not included**; KVM page uses Direct H.264 with the VAAPI overlay, MJPEG otherwise |
 | Audio | not included |
 | VNC | native RFB on TCP 5900, no noVNC/websockify; VNCAuth with `VNC_PASSWORD` by default |
 | TLS | not included; nginx listens on HTTP/80 |
@@ -51,9 +51,13 @@ sockets.
 
 Janus is an external WebRTC gateway that PiKVM uses to deliver H.264 to the
 browser. The Go port never embedded Janus; it was always an optional external
-service (ADR-005). On the generic x86 target there is no usable H.264 encoder
-in ustreamer, so Janus would have nothing to forward. The stock frontend
-checks `features.h264`; when it is false, it selects the MJPEG/HTTP streamer.
+service (ADR-005). The default x86 image has no H.264 encoder, so the frontend
+checks `features.h264` and selects the MJPEG/HTTP streamer.
+
+The optional VAAPI overlay adds `kvmd-h264`, which encodes the uStreamer JPEG
+memsink with `h264_vaapi` and publishes it to the media and VNC H.264 memsinks.
+The stock frontend then uses the WebCodecs path for Direct H.264; Janus is
+still not needed. Browsers without H.264 WebCodecs fall back to MJPEG.
 Removing Janus therefore costs WebRTC latency benefits and audio, but not
 basic KVM functionality, HID, clipboard, snapshots or VNC.
 

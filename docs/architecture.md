@@ -128,7 +128,9 @@ POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
 - HTTP `GET /` описывает доступные форматы, WS `/ws` работает в pure-режиме
   (`?video=...`, сырые binary-кадры) и обычном (`op 1` + key-byte + data).
 - Один reader-горутина на формат, клиентская очередь на 32 кадра; переполнение
-  очищает очередь и запрашивает keyframe. Без клиентов sink не открывается.
+  очищает очередь и запрашивает keyframe. Без клиентов JPEG-sink не
+  открывается; H264-reader работает, чтобы получить SPS и опубликовать
+  `profile_level_id` в media-событии.
 
 ### VNC (`internal/apps/vnc` + `internal/apps/vnc/rfb`)
 
@@ -169,8 +171,9 @@ POSIX shared memory, как в Python-клиенте `ustreamer.Memsink`.
 - Видео: источники пробуются в порядке H264 memsink → JPEG memsink → HTTP
   `/stream`; кадры складываются в очередь на 10 штук с вытеснением старых.
   Sender ждёт `FramebufferUpdateRequest` или ContinuousUpdates, склеивает
-  H264-дельты до keyframe (лимит 4 МиБ) и отправляет JPEG как JPEG/Tight-JPEG
-  либо H264 (50) с reset-флагом. При смене разрешения отправляется
+  H264-дельты до keyframe (лимит 4 МиБ), отправляет H264 (50) с reset-флагом
+  только от keyframe и не отправляет дельты при разрыве GOP. JPEG уходит как
+  JPEG/Tight-JPEG. При смене разрешения отправляется
   DesktopSize pseudo-rect, если клиент его прислал, иначе text-JPEG с просьбой
   переподключиться.
 - HID: X11 keysym → `keyboard.Symmap` → evdev; учитываются Shift/AltGr/Ctrl,
