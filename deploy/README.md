@@ -123,9 +123,17 @@ The backend health check probes the kvmd, ustreamer and media HTTP sockets.
 KVMD can return HTTP 401 when authentication is enabled. The web service
 waits for backend readiness and then checks that nginx serves `/login/`.
 
-Restart recovery: stop/start the backend and confirm `/api/info` responds,
-MJPEG is visible on the KVM page, and TigerVNC still connects on 5900. For the
-full TigerVNC/Go live suite, run:
+After editing files in the configuration volume, restart the services and
+wait for readiness with the same project name used for deployment.
+
+```sh
+docker compose --env-file deploy/.env -f deploy/compose.yaml restart pikvm web
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --no-build --wait
+```
+
+The `pikvm-config` volume survives a restart and a recreation with
+`up --force-recreate`. After either operation, open the KVM page again
+and reconnect the VNC client. To run the VNC live suite, use:
 
 ```sh
 make vnc-live-container VNC_ADDR=<host>:5900 VNC_PASS=<password>
