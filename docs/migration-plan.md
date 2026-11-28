@@ -91,7 +91,7 @@ HID `otg`/`bt`/`spi`, ATX `gpio`, HID `serial`, `/gpio*`, внешние auth) �
 - [x] `internal/apps/kvmd`:
   - [x] `snapshoter` — периодические снапшоты `kvmd.snapshot` (idle/live-интервалы,
     wakeup через HID, ретраи, удержание `ustreamer` во время снапшота);
-  - [x] `logreader` (через `journalctl`); [x] ~~`alerts`~~ — **вне scope**
+  - [x] `logreader` (через `s6-log` в Docker и `journalctl` вне Docker); [x] ~~`alerts`~~ — **вне scope**
     (донат-баннер, зависит от `kvmd-pst`); (`switch` — вне scope, см. ниже);
   - [x] `info/fan`, `info/health`, `info/uptime`, `info/extras` (отклонения см. `status.md`); клиент `kvmd-fan.sock` реализован (systemd-статус, HTTP и фильтрация timestamp);
   - [x] `api/export` (Prometheus metrics; без gpio-метрик);
@@ -206,9 +206,11 @@ Make, nginx, пакетов KVMD и systemd-юнитов приложения н
    обмен файлов и круговой импорт/экспорт EDID внутри образов. Проверены
    вход через nginx, WebSocket, тестовый JPEG от захвата и баннер VNC.
    `info/extras` показывает VNC, `info/fan` без вентилятора возвращает
-   `monitored=false`. `/api/log` возвращает HTTP 500 из-за отсутствия
-   `journalctl`: нужен источник логов в контейнере. CH9329 не ответил
-   на запрос состояния. Управляемый ПК к стенду не подключён.
+   `monitored=false`. После обновления backend до `18417dd` эндпоинт
+   `/api/log` отдаёт историю трёх служб через nginx. Без авторизации
+   возвращается HTTP 401. При принудительной ротации `follow` доставил
+   каждую тестовую запись один раз, а история сохранила архив.
+   CH9329 не ответил на запрос состояния. Управляемый ПК к стенду не подключён.
 3. **[ ] 5.3. Поднимать стек в CI.** Добавить тестовый Compose override
    с источником кадров и эмулятором CH9329 для Linux-раннера без KVM-железа.
    Использовать те же образы приложения, вход через nginx и отдельный контейнер
