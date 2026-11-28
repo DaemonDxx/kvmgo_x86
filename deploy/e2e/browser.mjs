@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 
 const base = "http://web";
@@ -58,6 +59,13 @@ try {
     });
     assert.ok(hidOnline, "online CH9329 state received through /api/ws");
     console.log("KVM WebSocket and displayed MJPEG fixture passed");
+
+    await page.locator("#stream-window").press("b");
+    // Keep the browser session open while the VNC client checks both input
+    // paths, so disconnect cleanup cannot stand in for the browser keyup.
+    execFileSync("/e2e/vnc-live.test", [
+        "-test.run", "^TestLiveComposeVideoAndInput$", "-test.v", "-test.timeout", "45s",
+    ], { stdio: "inherit" });
 } finally {
     await browser.close();
 }

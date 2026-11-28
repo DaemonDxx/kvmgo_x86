@@ -23,6 +23,13 @@ services:
     environment:
       KVMD_USER: ${KVMD_USER:-admin}
       KVMD_PASSWORD: ${KVMD_PASSWORD:?KVMD_PASSWORD must be set}
+      PIKVMGO_VNC_LIVE: "1"
+      PIKVMGO_LIVE_COMPOSE: "1"
+      PIKVMGO_LIVE_VNC_ADDR: pikvm:5900
+      PIKVMGO_LIVE_AUTH: vncauth
+      PIKVMGO_LIVE_VNCAUTH_PASS: ${VNC_PASSWORD:?VNC_PASSWORD must be set}
+    volumes:
+      - pikvm-run:/run/kvmd:ro
     depends_on:
       web:
         condition: service_healthy
