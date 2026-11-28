@@ -1,0 +1,16 @@
+services:
+  pikvm:
+    entrypoint: ["/bin/sh", "/fixtures/backend-entrypoint.sh"]
+    environment:
+      VIDEO_DEVICE_PATH: /dev/null
+      HID_DEVICE_PATH: /run/e2e/ttyCH9329
+    devices: !reset []
+    ports: !reset []
+    restart: "no"
+    volumes:
+      - ./e2e:/fixtures:ro
+      - ../scripts/fake_ch9329.py:/tmp/fake_ch9329.py:ro
+
+  web:
+    ports: !reset []
+    restart: "no"
