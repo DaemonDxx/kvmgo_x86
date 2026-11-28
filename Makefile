@@ -17,7 +17,7 @@ GOLDEN_CAPTURE_IMAGE ?= pikvmgo-golden-capture
 GOLDEN_KVMD_DIR      ?= ../kvmd
 
 .PHONY: all build gen test lint fmt vet run clean docs golden golden-image golden-capture vnc-live vnc-live-fake \
-	vnc-live-container docker-config docker-build docker-buildx docker-up docker-down docker-logs docker-ps docker-restart
+	vnc-live-container h264-live docker-config docker-build docker-buildx docker-up docker-down docker-logs docker-ps docker-restart
 
 COMPANION_BINS ?= kvmd-htpasswd kvmd-totp kvmd-override kvmd-media kvmd-vnc kvmd-helper-swapfiles kvmd-edidconf kvmd-nginx-mkconf
 
@@ -51,6 +51,9 @@ vnc-live-container: ## live VNC checks against an already running container
 	go test -tags live -count=1 \
 		-run 'TestLive(VideoTight|VideoJPEG|Auth|UI|NoResize|RejectWithoutJPEG|SetEncodingsTimeout|Lifecycle)$$' \
 		./internal/apps/vnc
+
+h264-live: ## live H.264 WebCodecs/VNC acceptance against a VAAPI Docker host
+	bash scripts/h264-acceptance.sh
 
 golden: ## compare the Go daemon against the Python-captured golden files
 	go test -tags golden -run TestGolden -count=1 ./internal/apps/kvmd
