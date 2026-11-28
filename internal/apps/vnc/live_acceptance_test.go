@@ -892,6 +892,18 @@ func TestLiveH264(t *testing.T) {
 	if !last.reset {
 		t.Fatal("H264 reset flag is not set for the first frame")
 	}
+
+	sawDelta := false
+	for range 120 {
+		update := readLiveUpdate(t, session.r)
+		if update.encoding == rfb.EncodingH264 && !update.reset && !hasH264NAL(update.data, 5) {
+			sawDelta = true
+			break
+		}
+	}
+	if !sawDelta {
+		t.Fatal("no H264 delta frame after the keyframe")
+	}
 }
 
 func hasH264NAL(data []byte, want byte) bool {

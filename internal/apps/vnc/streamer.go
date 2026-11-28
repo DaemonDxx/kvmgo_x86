@@ -21,6 +21,7 @@ type streamFrame struct {
 	Format int
 	Key    bool
 	GOP    int
+	endGOP int // position of the last frame if several frames were coalesced
 }
 
 type frameReader interface {
@@ -51,22 +52,24 @@ func (s *memsinkSource) Open(ctx context.Context) (frameReader, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &memsinkReader{ctx: ctx, sink: sink}, nil
+	return &memsinkReader{ctx: ctx, sink: sink, format: s.format}, nil
 }
 
 type memsinkReader struct {
-	ctx  context.Context
-	sink *memsink.Sink
+	ctx    context.Context
+	sink   *memsink.Sink
+	format int
 }
 
 func (r *memsinkReader) ReadFrame(keyRequired bool) (*streamFrame, error) {
+	started := time.Now()
 	for {
 		if err := r.ctx.Err(); err != nil {
 			return nil, err
 		}
 		frame, err := r.sink.WaitFrame(keyRequired)
 		if err != nil {
-			if errors.Is(err, memsink.ErrNoData) {
+			if errors.Is(err, memsink.ErrNoData) && (r.format != ustreamer.FormatH264 || time.Since(started) < 3*time.Second) {
 				continue
 			}
 			return nil, err
@@ -81,6 +84,7 @@ func (r *memsinkReader) ReadFrame(keyRequired bool) (*streamFrame, error) {
 			Format: frame.Format,
 			Key:    frame.Key,
 			GOP:    frame.GOP,
+			endGOP: frame.GOP,
 		}, nil
 	}
 }
@@ -181,10 +185,12 @@ func coalesceFrames(frames []*streamFrame) *streamFrame {
 		if frame.Format == ustreamer.FormatH264 &&
 			last.Format == ustreamer.FormatH264 &&
 			!frame.Key &&
+			(frame.GOP <= 0 || frame.GOP == last.endGOP+1) &&
 			frame.Width == last.Width &&
 			frame.Height == last.Height &&
 			len(last.Data)+len(frame.Data) <= 4194304 {
 			last.Data = append(last.Data, frame.Data...)
+			last.endGOP = frame.endGOP
 			continue
 		}
 		last = frame

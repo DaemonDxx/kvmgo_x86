@@ -77,6 +77,7 @@ type vncClient struct {
 	cont      bool
 	hasKey    atomic.Bool
 	resetH264 bool
+	lastGOP   int
 }
 
 func newVNCClient(ctx context.Context, app *App, logger *slog.Logger, server *rfb.Server) *vncClient {
@@ -640,6 +641,7 @@ func (c *vncClient) sendFrame(frame *streamFrame) error {
 		if err := c.server.WriteResize(uint16(frame.Width), uint16(frame.Height)); err != nil {
 			return err
 		}
+		c.hasKey.Store(false)
 		c.resetH264 = true
 	}
 
@@ -656,12 +658,15 @@ func (c *vncClient) sendFrame(frame *streamFrame) error {
 		if !encodings.HasH264 {
 			return fmt.Errorf("the client no longer accepts H264")
 		}
-		c.hasKey.Store(frame.Key)
-		if !frame.Key {
+		if !frame.Key && (!c.hasKey.Load() || frame.GOP <= 0 || frame.GOP != c.lastGOP+1) {
+			c.hasKey.Store(false)
+			c.resetH264 = true
 			c.allowAgain()
 			return nil
 		}
-		reset := c.resetH264
+		reset := frame.Key && c.resetH264
+		c.hasKey.Store(true)
+		c.lastGOP = frame.endGOP
 		c.resetH264 = false
 		return c.server.WriteH264(frame.Data, reset)
 	default:

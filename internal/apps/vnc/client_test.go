@@ -336,6 +336,14 @@ func TestCoalesceH264(t *testing.T) {
 	if !last.Key || !bytes.Equal(last.Data, []byte{2}) {
 		t.Fatalf("key frame replaced delta: %+v", last)
 	}
+	gap := []*streamFrame{
+		{Format: 875967048, Key: true, Width: 800, Height: 600, Data: []byte{1}},
+		{Format: 875967048, Width: 800, Height: 600, GOP: 2, endGOP: 2, Data: []byte{3}},
+	}
+	last = coalesceFrames(gap)
+	if last.Key || !bytes.Equal(last.Data, []byte{3}) {
+		t.Fatalf("coalesced H.264 frames across a gap: %+v", last)
+	}
 }
 
 func TestMakeTextJPEG(t *testing.T) {
