@@ -150,6 +150,116 @@ make vnc-live-container VNC_ADDR=<host>:5900 VNC_PASS=<password>
 This uses `go test -tags live` against the already running container; it does
 not start the local acceptance stack.
 
+## Backup, update and rollback
+
+Run these commands from the checkout used for deployment. Set `project` to
+the project's Compose name, which defaults to `pikvmgo`. Use a versioned tag
+for each image in `deploy/.env` and keep the previous pair available in Docker
+until the updated stack has passed its checks.
+
+The following pairings were exercised on Linux amd64 with emulated capture
+and HID.
+
+| Scenario | Backend | Web |
+| --- | --- | --- |
+| Before the update and after rollback | `pikmgo-backend:9d8526c` | `pikmgo-web:9d8526c` |
+| After the update | `pikmgo-backend:18417dd` | `pikmgo-web:9d8526c` |
+
+The older backend returns HTTP 500 for `/api/log` in Docker. Backend
+`18417dd` reads the service logs from s6.
+
+### Back up the configuration
+
+The backup contains the configuration volume and deployment environment,
+including credentials. The following creates a private backup directory
+outside the build context and records the running image tags and IDs.
+
+```sh
+project=pikvmgo
+deploy_env=deploy/.env
+deploy_compose() {
+    docker compose -p "$project" --env-file "$deploy_env" -f deploy/compose.yaml "$@"
+}
+
+umask 077
+backup_dir=$(mktemp -d "$HOME/pikvm-backup.XXXXXX")
+backend=$(deploy_compose ps -q pikvm)
+web=$(deploy_compose ps -q web)
+config_volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/kvmd"}}{{.Name}}{{end}}{{end}}' "$backend")
+docker volume inspect "$config_volume" >/dev/null
+docker inspect -f '{{.Name}} {{.Config.Image}} {{.Image}}' "$backend" "$web" > "$backup_dir/images.txt"
+docker inspect -f '{{.Image}}' "$backend" > "$backup_dir/backend.image-id"
+install -m 0600 "$deploy_env" "$backup_dir/deploy.env"
+
+deploy_compose stop web pikvm
+docker run --rm --network none \
+    --mount "type=volume,src=$config_volume,dst=/config,readonly" \
+    --entrypoint tar "$(cat "$backup_dir/backend.image-id")" \
+    -C /config -czpf - . > "$backup_dir/config.tar.gz"
+(cd "$backup_dir" && sha256sum config.tar.gz > config.sha256)
+tar -tzf "$backup_dir/config.tar.gz"
+printf '%s\n' "$backup_dir"
+```
+
+### Update the pair
+
+After the archive listing succeeds, build or pull the new pair under its
+versioned tags. Set `PIKVM_BACKEND_IMAGE` and `PIKVM_WEB_IMAGE` in
+`deploy/.env` to match and start the stack on the existing configuration
+volume.
+
+```sh
+deploy_compose config --images
+deploy_compose up -d --no-build --pull never --wait
+deploy_compose ps
+deploy_compose logs --tail=100 pikvm web
+```
+
+Sign in through nginx, check KVM video and reconnect VNC.
+
+### Restore and start the previous pair
+
+Use the backup directory printed above. Verify the checksum before stopping
+the stack.
+
+```sh
+(cd "$backup_dir" && sha256sum -c config.sha256)
+```
+
+After the checksum reports success, restore into a fresh volume and point the
+previous image pair at it.
+
+```sh
+deploy_compose stop web pikvm
+restored_volume=$(docker volume create)
+docker run --rm -i --network none \
+    --mount "type=volume,src=$restored_volume,dst=/config" \
+    --entrypoint sh "$(cat "$backup_dir/backend.image-id")" \
+    -ec 'test -z "$(ls -A /config)"; tar -xzpf - -C /config' < "$backup_dir/config.tar.gz"
+```
+
+After extraction succeeds, mount that volume in the previous stack.
+
+```sh
+cat > "$backup_dir/compose.recovery.yaml" <<EOF
+volumes:
+  pikvm-config:
+    external: true
+    name: $restored_volume
+EOF
+deploy_env="$backup_dir/deploy.env"
+recovery_compose() {
+    deploy_compose -f "$backup_dir/compose.recovery.yaml" "$@"
+}
+recovery_compose config --images
+recovery_compose up -d --no-build --pull never --wait
+recovery_compose ps
+```
+
+Compare the running pair with `images.txt` and repeat the client checks
+with the credentials from the backup. Use `recovery_compose` for subsequent
+commands while the deployment uses the recovered configuration.
+
 ## Compose E2E without hardware
 
 Run the same test as GitHub Actions from the repository root on Linux with

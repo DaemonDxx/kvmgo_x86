@@ -33,7 +33,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with CLIENT_LOCK:
                 clients = dict(CLIENTS)
             state = {
-                "source": {"online": True, "resolution": {"width": WIDTH, "height": HEIGHT}},
+                "source": {
+                    "online": True,
+                    "resolution": {"width": WIDTH, "height": HEIGHT},
+                    "desired_fps": self.server.desired_fps,
+                },
                 "stream": {"queued_fps": 5, "clients_stat": clients},
             }
             self.reply(json.dumps({"ok": True, "result": state}).encode(), {
@@ -89,5 +93,6 @@ if __name__ == "__main__":
     socket = Path(sys.argv[1])
     socket.unlink(missing_ok=True)
     with Server(str(socket), Handler) as server:
+        server.desired_fps = int(sys.argv[2])
         os.chmod(socket, 0o660)
         server.serve_forever()

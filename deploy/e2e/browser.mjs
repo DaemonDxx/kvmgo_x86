@@ -58,6 +58,11 @@ try {
         return yr > 140 && yg > 140 && yb < 80 && cr < 80 && cg > 140 && cb > 140;
     });
     assert.ok(hidOnline, "online CH9329 state received through /api/ws");
+    const streamer = await page.request.get(`${base}/api/streamer`);
+    assert.equal(streamer.status(), 200);
+    const { result: state } = await streamer.json();
+    assert.equal(state.applied.resolution, "320x240");
+    assert.equal(state.applied.desired_fps, state.params.desired_fps);
     console.log("KVM WebSocket and displayed MJPEG fixture passed");
 
     await page.locator("#stream-window").press("b");

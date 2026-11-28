@@ -2,7 +2,7 @@ kvmd:
     hid:
         device: /run/e2e/ttyCH9329
     streamer:
-        cmd: ["/usr/bin/python3", "/fixtures/mjpeg.py", "{unix}"]
+        cmd: ["/usr/bin/python3", "/fixtures/mjpeg.py", "{unix}", "{desired_fps}"]
 
 vnc:
     memsink:
