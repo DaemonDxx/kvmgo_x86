@@ -26,7 +26,7 @@
 import {tools, $} from "../tools.js";
 
 
-export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook, __organizeHook) {
+export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook, __organizeHook, __fallbackToMjpeg) {
 	var self = this;
 
 	/************************************************************************/
@@ -36,6 +36,7 @@ export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook
 
 	var __ws = null;
 	var __ping_timer = null;
+	var __fallback_timer = null;
 	var __missed_heartbeats = 0;
 
 	var __codec = "";
@@ -88,6 +89,7 @@ export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook
 	self.stopStream = function() {
 		__stop = true;
 		__ensuring = false;
+		__cancelFallback();
 		__wsForceClose();
 		__setInfo(false, false, "");
 	};
@@ -165,6 +167,7 @@ export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook
 			__ping_timer = null;
 		}
 		__closeDecoder();
+		__codec = "";
 		__missed_heartbeats = 0;
 		__fps_accum = 0;
 		__ws = null;
@@ -180,13 +183,16 @@ export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook
 	};
 
 	var __setupCodec = function(formats) {
-		__closeDecoder();
 		if (formats.h264 === undefined) {
+			__closeDecoder();
+			__codec = "";
 			let msg = "No H.264 stream available on PiKVM";
 			__setInfo(false, false, msg);
 			__logInfo(msg);
+			__scheduleFallback();
 			return;
 		}
+		__cancelFallback();
 		if (!window.VideoDecoder) {
 			let msg = "This browser can't handle direct H.264 stream";
 			if (!tools.is_https) {
@@ -194,13 +200,68 @@ export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook
 			}
 			__setInfo(false, false, msg);
 			__logInfo(msg);
+			__scheduleFallback();
 			return;
 		}
-		__codec = `avc1.${formats.h264.profile_level_id}`;
+		let codec = `avc1.${formats.h264.profile_level_id}`;
+		if (codec === __codec) {
+			return;
+		}
+		__closeDecoder();
+		__codec = codec;
+		if (typeof VideoDecoder.isConfigSupported !== "function") {
+			__startStream();
+			return;
+		}
+		VideoDecoder.isConfigSupported({
+			"codec": codec,
+			"optimizeForLatency": true,
+		}).then((support) => {
+			if (__codec !== codec) {
+				return;
+			}
+			if (!support.supported) {
+				__codec = "";
+				let msg = "This browser can't handle direct H.264 stream";
+				__setInfo(false, false, msg);
+				__logInfo(msg, codec);
+				__scheduleFallback();
+				return;
+			}
+			__startStream();
+		}).catch((err) => {
+			if (__codec !== codec) {
+				return;
+			}
+			__codec = "";
+			let msg = "This browser can't handle direct H.264 stream";
+			__setInfo(false, false, msg);
+			__logInfo(msg, err);
+			__scheduleFallback();
+		});
+	};
+
+	var __startStream = function() {
+		if (__ws === null || __ws.readyState !== WebSocket.OPEN) {
+			return;
+		}
 		__ws.send(JSON.stringify({
 			"event_type": "start",
 			"event": {"type": "video", "format": "h264"},
 		}));
+	};
+
+	var __scheduleFallback = function() {
+		if (__fallback_timer === null && __fallbackToMjpeg) {
+			__fallback_timer = setTimeout(__fallbackToMjpeg, 5000);
+		}
+	};
+
+	var __cancelFallback = function() {
+		if (__fallback_timer !== null) {
+			clearTimeout(__fallback_timer);
+			__fallback_timer = null;
+		}
 	};
 
 	var __wsBinHandler = async (data) => {
@@ -220,25 +281,44 @@ export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook
 			return false;
 		}
 		if (__decoder === null || __decoder.state === "closed") {
-			let started = (__codec !== "");
 			let codec = __codec;
 			__closeDecoder();
 			__codec = codec;
-			__decoder = new VideoDecoder({
+			let decoder = new VideoDecoder({
 				"output": __renderFrame,
-				"error": (err) => __logInfo(err.message),
+				"error": (err) => {
+					__logInfo(err.message);
+					if (__decoder === decoder) {
+						__closeDecoder();
+						__scheduleFallback();
+					}
+				},
 			});
-			if (started) {
+			__decoder = decoder;
+			if (__ws !== null && __ws.readyState === WebSocket.OPEN) {
 				__ws.send(new Uint8Array([0]));
 			}
 		}
-		if (__decoder.state !== "configured") {
+		let decoder = __decoder;
+		if (decoder === null) {
+			return false;
+		}
+		if (decoder.state !== "configured") {
 			if (!key) {
 				return false;
 			}
-			await __decoder.configure({"codec": __codec, "optimizeForLatency": true});
+			try {
+				await decoder.configure({"codec": __codec, "optimizeForLatency": true});
+			} catch (err) {
+				__logInfo(err.message);
+				if (__decoder === decoder) {
+					__closeDecoder();
+					__scheduleFallback();
+				}
+				return false;
+			}
 		}
-		if (__decoder.state === "configured") {
+		if (__decoder === decoder && decoder.state === "configured") {
 			__setActive();
 			return true;
 		}
@@ -246,18 +326,32 @@ export function MediaStreamer(__setActive, __setInactive, __setInfo, __watchHook
 	};
 
 	var __processFrame = async (key, raw) => {
+		let decoder = __decoder;
+		if (decoder === null) {
+			return;
+		}
 		let chunk = new EncodedVideoChunk({
 			"timestamp": (performance.now() + performance.timeOrigin) * 1000,
 			"type": (key ? "key" : "delta"),
 			"data": raw,
 		});
-		await __decoder.decode(chunk);
+		try {
+			await decoder.decode(chunk);
+		} catch (err) {
+			__logInfo(err.message);
+			if (__decoder === decoder) {
+				__closeDecoder();
+				__scheduleFallback();
+			}
+		}
 	};
 
 	var __closeDecoder = function() {
 		if (__decoder !== null) {
 			try {
-				__decoder.close();
+				if (__decoder.state !== "closed") {
+					__decoder.close();
+				}
 			} finally {
 				__codec = "";
 				__decoder = null;

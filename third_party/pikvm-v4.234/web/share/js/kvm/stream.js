@@ -391,7 +391,9 @@ export function Streamer() {
 			case "janus": cls = JanusStreamer; break;
 			case "media": cls = MediaStreamer; break;
 		}
-		__streamer = new cls(__setActive, __setInactive, __setInfo, __watchHook, __organizeHook);
+		__streamer = new cls(__setActive, __setInactive, __setInfo, __watchHook, __organizeHook, function() {
+			tools.radio.clickValue("stream-mode-radio", "mjpeg");
+		});
 		if (__isStreamRequired()) {
 			__streamer.ensureStream((__state && __state.streamer !== undefined) ? __state.streamer : null);
 			__applyAudioVolume();
