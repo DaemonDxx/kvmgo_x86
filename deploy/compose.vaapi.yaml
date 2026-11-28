@@ -1,0 +1,9 @@
+services:
+  pikvm:
+    image: ${PIKVM_VAAPI_IMAGE:-pikvmgo-backend:vaapi}
+    build:
+      target: vaapi
+    environment:
+      VAAPI_DEVICE_PATH: /dev/dri/renderD128
+    devices:
+      - "${VAAPI_DEVICE:-/dev/dri/renderD128}:/dev/dri/renderD128"

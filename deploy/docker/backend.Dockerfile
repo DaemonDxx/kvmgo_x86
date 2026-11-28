@@ -48,7 +48,7 @@ RUN git clone --depth 1 --branch "${USTREAMER_VERSION}" \
 # ---------------------------------------------------------------------------
 # Runtime
 # ---------------------------------------------------------------------------
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS runtime
 
 ARG TARGETARCH
 ARG S6_OVERLAY_VERSION
@@ -135,3 +135,11 @@ HEALTHCHECK --interval=15s --timeout=10s --start-period=30s --retries=5 \
 
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+
+FROM runtime AS vaapi
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg mesa-va-drivers \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM runtime AS backend

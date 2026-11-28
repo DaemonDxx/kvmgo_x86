@@ -62,6 +62,35 @@ The image does not bind-mount `/dev`, `/usr/share/kvmd`, `/etc/kvmd` or any
 Python packages from the host. All userspace comes from the image; only the
 device nodes and the two named volumes cross the boundary.
 
+## VAAPI hardware encoding check (AMD/Linux)
+
+Add the VAAPI Compose file to build the backend with FFmpeg and Mesa and map
+the GPU render node. Set `VAAPI_DEVICE` in `deploy/.env` if the GPU uses a
+different host node. The entrypoint grants the `kvmd` user access by the
+mapped device's numeric group ID.
+
+```sh
+docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.vaapi.yaml up -d --build --wait
+```
+
+Run this check while the HDMI source is active. FFmpeg subscribes to the
+uStreamer MJPEG socket and reports the number of frames encoded through VAAPI.
+The web UI continues serving MJPEG during this check.
+
+```sh
+docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.vaapi.yaml exec -T pikvm \
+  runuser -u kvmd -- bash -o pipefail -c '
+    curl --fail --silent --show-error --no-buffer --unix-socket /run/kvmd/ustreamer.sock \
+      http://localhost/stream | \
+    ffmpeg -nostdin -hide_banner -vaapi_device "$VAAPI_DEVICE_PATH" \
+      -f mpjpeg -r 30 -i pipe:0 -vf format=nv12,hwupload \
+      -c:v h264_vaapi -b:v 4M -bf 0 -g 30 -f null -
+  '
+```
+
+Stop the check with Ctrl+C. Compare bandwidth and frame delivery with the
+same input activity and capture settings when testing H.264 clients.
+
 ## Configuration
 
 The image contains `/usr/lib/kvmd/main.yaml` for the generic x86/CH9329 case.

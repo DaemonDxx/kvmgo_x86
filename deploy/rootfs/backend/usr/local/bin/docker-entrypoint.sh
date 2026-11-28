@@ -52,7 +52,7 @@ mkdir -p \
     install -m 0644 /usr/local/share/pikvmgo/defaults/override.yaml "$KVMD_CONFIG_DIR/override.yaml"
 
 # Access to the mapped devices is granted by GID, not by name: the host may
-# use different group names (video, dialout, plugdev, ...). s6-setuidgid
+# use different group names (video, dialout, plugdev, render, ...). s6-setuidgid
 # re-initializes supplementary groups, so Docker's group_add alone is not
 # enough for the service users.
 add_device_group() {
@@ -70,13 +70,22 @@ add_device_group() {
     usermod -aG "$group" "$user"
 }
 
-for device in "$VIDEO_DEVICE_PATH" "$HID_DEVICE_PATH"; do
+grant_kvmd_device() {
+    device=$1
     [ -e "$device" ] || fail "required device is missing: $device"
     [ -c "$device" ] || fail "required device is not a character device: $device"
     add_device_group kvmd "$device"
     runuser -u kvmd -- /bin/sh -c '[ -r "$1" ] && [ -w "$1" ]' device-check "$device" || \
         fail "kvmd needs read and write access to $device (check permissions on the mapped host device)"
+}
+
+for device in "$VIDEO_DEVICE_PATH" "$HID_DEVICE_PATH"; do
+    grant_kvmd_device "$device"
 done
+
+if [ -n "${VAAPI_DEVICE_PATH:-}" ]; then
+    grant_kvmd_device "$VAAPI_DEVICE_PATH"
+fi
 
 # Keep the service accounts in the same groups as the PiKVM packages: both
 # need access to the kvmd Unix sockets and ustreamer memsinks, while only
