@@ -14,3 +14,15 @@ services:
   web:
     ports: !reset []
     restart: "no"
+
+  test:
+    profiles: [e2e]
+    build:
+      context: ..
+      dockerfile: deploy/e2e/Dockerfile
+    environment:
+      KVMD_USER: ${KVMD_USER:-admin}
+      KVMD_PASSWORD: ${KVMD_PASSWORD:?KVMD_PASSWORD must be set}
+    depends_on:
+      web:
+        condition: service_healthy
