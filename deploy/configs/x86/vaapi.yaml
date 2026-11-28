@@ -1,0 +1,13 @@
+kvmd:
+    streamer:
+        h264_bitrate:
+            default: 4000
+        h264_gop:
+            default: 30
+            min: 1
+        h264_cmd:
+            - /usr/bin/kvmd-h264
+            - -resolution={resolution}
+            - -fps={desired_fps}
+            - -bitrate={h264_bitrate}
+            - -gop={h264_gop}

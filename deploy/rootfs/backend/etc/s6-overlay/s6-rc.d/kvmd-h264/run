@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /command/s6-setuidgid kvmd /usr/bin/kvmd-h264 -device "$VAAPI_DEVICE_PATH" 2>&1

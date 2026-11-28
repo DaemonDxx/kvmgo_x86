@@ -78,11 +78,22 @@ func ListYAMLDir(dir string) ([]string, error) {
 }
 
 // LoadRaw assembles the main and override maps following kvmd precedence:
-// main (defaults) <- legacy auth <- override.d/* <- override.yaml.
+// main and main.d (defaults) <- legacy auth <- override.d/* <- override.yaml.
 func LoadRaw(paths Paths) (map[string]any, map[string]any, error) {
 	main, err := LoadFile(paths.Main)
 	if err != nil {
 		return nil, nil, fmt.Errorf("can't read config file %q: %w", paths.Main, err)
+	}
+	defaults, err := ListYAMLDir(filepath.Join(filepath.Dir(paths.Main), "main.d"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, nil, fmt.Errorf("can't list image defaults: %w", err)
+	}
+	for _, path := range defaults {
+		fragment, err := LoadFile(path)
+		if err != nil {
+			return nil, nil, fmt.Errorf("can't read image defaults %q: %w", path, err)
+		}
+		Merge(main, fragment)
 	}
 
 	override := map[string]any{}

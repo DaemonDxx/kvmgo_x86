@@ -53,6 +53,7 @@ type processRunner interface {
 type Options struct {
 	Params            *Params
 	Runner            processRunner
+	H264Runner        processRunner
 	Client            *htclient.Client
 	SnapshotTimeout   time.Duration
 	StatePoll         time.Duration
@@ -65,6 +66,7 @@ type Options struct {
 type Streamer struct {
 	params *Params
 	runner processRunner
+	h264   processRunner
 	client *htclient.Client
 	logger *slog.Logger
 
@@ -104,6 +106,7 @@ func New(opts Options) *Streamer {
 	return &Streamer{
 		params:          opts.Params,
 		runner:          opts.Runner,
+		h264:            opts.H264Runner,
 		client:          opts.Client,
 		logger:          opts.Logger,
 		snapshotTimeout: opts.SnapshotTimeout,
@@ -179,9 +182,25 @@ func NewFromConfig(root *config.Section, logger *slog.Logger) (*Streamer, error)
 		UserAgent: htclient.UserAgent("KVMD"),
 	})
 
+	params := NewParams(cfg)
+	var h264Runner processRunner
+	if cmd := cfg.StringList("h264_cmd"); len(cmd) > 0 {
+		configured := params.GetParams()
+		for _, key := range []string{keyH264Bitrate, keyH264GOP, keyResolution} {
+			if _, ok := configured[key]; !ok {
+				return nil, fmt.Errorf("kvmd.streamer.h264_cmd requires %s settings", key)
+			}
+		}
+		h264Runner = NewRunner(RunnerConfig{
+			ShutdownDelay: durationFromSeconds(cfg.Float("shutdown_delay")),
+			Cmd:           cmd,
+			Logger:        logger.With("encoder", "h264"),
+		})
+	}
 	return New(Options{
-		Params:            NewParams(cfg),
+		Params:            params,
 		Runner:            runner,
+		H264Runner:        h264Runner,
 		Client:            client,
 		SnapshotTimeout:   durationFromSeconds(cfg.Float("snapshot_timeout")),
 		StatePoll:         durationFromSeconds(cfg.Float("state_poll")),
@@ -193,20 +212,31 @@ func NewFromConfig(root *config.Section, logger *slog.Logger) (*Streamer, error)
 
 // EnsureStart starts the runner if needed.
 func (s *Streamer) EnsureStart() {
+	params := s.makeParams()
 	if s.runner != nil {
-		s.runner.EnsureStart(s.makeParams())
+		s.runner.EnsureStart(params)
+	}
+	if s.h264 != nil {
+		s.h264.EnsureStart(params)
 	}
 }
 
 // EnsureRestart restarts the runner with the current parameters.
 func (s *Streamer) EnsureRestart() {
+	params := s.makeParams()
 	if s.runner != nil {
-		s.runner.EnsureRestart(s.makeParams())
+		s.runner.EnsureRestart(params)
+	}
+	if s.h264 != nil {
+		s.h264.EnsureRestart(params)
 	}
 }
 
 // EnsureStop schedules a delayed stop.
 func (s *Streamer) EnsureStop() {
+	if s.h264 != nil {
+		s.h264.EnsureStop(false)
+	}
 	if s.runner != nil {
 		s.runner.EnsureStop(false)
 	}
@@ -214,6 +244,9 @@ func (s *Streamer) EnsureStop() {
 
 // Cleanup stops the streamer immediately and releases idle HTTP connections.
 func (s *Streamer) Cleanup() {
+	if s.h264 != nil {
+		s.h264.Cleanup()
+	}
 	if s.runner != nil {
 		s.runner.Cleanup()
 	}
@@ -226,6 +259,27 @@ func (s *Streamer) Cleanup() {
 func (s *Streamer) SetParams(params map[string]any) {
 	s.params.SetParams(params)
 	s.notify(stateParams)
+}
+
+// ApplyParams updates the requested parameters and restarts the affected
+// processes. A bitrate or GOP change only needs to restart a separate encoder.
+func (s *Streamer) ApplyParams(changes map[string]any, reset bool) {
+	before := s.makeParams()
+	if len(changes) != 0 {
+		s.SetParams(changes)
+	}
+	after := s.makeParams()
+	if reset || (s.h264 == nil && len(changes) != 0) ||
+		before[keyResolution] != after[keyResolution] ||
+		before[keyDesiredFPS] != after[keyDesiredFPS] ||
+		before[keyQuality] != after[keyQuality] {
+		s.EnsureRestart()
+		return
+	}
+	if s.h264 != nil && (before[keyH264Bitrate] != after[keyH264Bitrate] ||
+		before[keyH264GOP] != after[keyH264GOP]) {
+		s.h264.EnsureRestart(after)
+	}
 }
 
 // GetParams returns a copy of the desired parameters.

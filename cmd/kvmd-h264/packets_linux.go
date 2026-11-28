@@ -15,7 +15,7 @@ import (
 	"github.com/pikvm/pikvmgo/internal/ustreamer/memsink"
 )
 
-func publishPackets(ctx context.Context, packetInfo, data io.Reader, metadata <-chan memsink.Frame, sink *memsink.Writer) error {
+func publishPackets(ctx context.Context, packetInfo, data io.Reader, metadata <-chan memsink.Frame, sink *memsink.Writer, cfg encoderConfig) error {
 	info := bufio.NewScanner(packetInfo)
 	distanceFromIDR := 0
 	var parameterSets h264Parameters
@@ -50,7 +50,7 @@ func publishPackets(ctx context.Context, packetInfo, data io.Reader, metadata <-
 			} else {
 				distanceFromIDR++
 			}
-			frame.Width, frame.Height = width, height
+			frame.Width, frame.Height = cfg.width, cfg.height
 			frame.Format, frame.Key, frame.GOP = ustreamer.FormatH264, isIDR, distanceFromIDR
 			frame.Data = packet
 			if err := sink.Publish(&frame); err != nil {

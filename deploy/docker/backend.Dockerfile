@@ -142,6 +142,7 @@ ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 FROM runtime AS vaapi
 
+COPY deploy/configs/x86/vaapi.yaml /usr/lib/kvmd/main.d/vaapi.yaml
 COPY --from=h264-builder /out/kvmd-h264 /usr/bin/kvmd-h264
 
 RUN apt-get update \

@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,27 +22,43 @@ import (
 	"github.com/pikvm/pikvmgo/internal/ustreamer/memsink"
 )
 
-const (
-	width  = 1920
-	height = 1080
-	fps    = 30
-	gop    = fps
-)
+type encoderConfig struct {
+	width, height     int
+	fps, bitrate, gop int
+}
 
 func main() {
-	device := flag.String("device", "/dev/dri/renderD128", "VAAPI render node")
+	defaultDevice := os.Getenv("VAAPI_DEVICE_PATH")
+	if defaultDevice == "" {
+		defaultDevice = "/dev/dri/renderD128"
+	}
+	device := flag.String("device", defaultDevice, "VAAPI render node")
 	jpeg := flag.String("jpeg-sink", "kvmd::ustreamer::jpeg", "JPEG input memsink")
 	h264 := flag.String("h264-sink", "kvmd::ffmpeg::h264", "H.264 output memsink")
+	resolution := flag.String("resolution", "1920x1080", "H.264 output resolution")
+	fps := flag.Int("fps", 30, "H.264 output frame rate")
+	bitrate := flag.Int("bitrate", 4000, "target bitrate in kbit/s")
+	gop := flag.Int("gop", 30, "maximum interval between IDRs in frames")
 	flag.Parse()
 
+	w, h, ok := strings.Cut(*resolution, "x")
+	width, widthErr := strconv.Atoi(w)
+	height, heightErr := strconv.Atoi(h)
+	if !ok || widthErr != nil || heightErr != nil || width <= 0 || height <= 0 || width%2 != 0 || height%2 != 0 {
+		log.Fatalf("invalid H.264 resolution %q (expected even width and height)", *resolution)
+	}
+	if *fps < 1 || *fps > 120 || *bitrate < 25 || *bitrate > 20000 || *gop < 1 || *gop > 60 {
+		log.Fatal("invalid H.264 encoding parameters")
+	}
+	cfg := encoderConfig{width: width, height: height, fps: *fps, bitrate: *bitrate, gop: *gop}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *device, *jpeg, *h264); err != nil && ctx.Err() == nil {
+	if err := run(ctx, *device, *jpeg, *h264, cfg); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, device, jpeg, h264 string) error {
+func run(ctx context.Context, device, jpeg, h264 string, cfg encoderConfig) error {
 	input, err := memsink.Open(memsink.Options{
 		Obj:         jpeg,
 		LockTimeout: 10 * time.Millisecond,
@@ -63,10 +81,10 @@ func run(ctx context.Context, device, jpeg, h264 string) error {
 	// its bytes. Publishing can start as soon as the packet is encoded.
 	cmd := exec.CommandContext(childCtx, "/usr/bin/ffmpeg",
 		"-nostdin", "-hide_banner", "-loglevel", "error", "-vaapi_device", device,
-		"-f", "image2pipe", "-framerate", fmt.Sprint(fps),
+		"-f", "image2pipe", "-framerate", strconv.Itoa(cfg.fps),
 		"-probesize", "32", "-analyzeduration", "1", "-c:v", "mjpeg", "-i", "pipe:0",
-		"-map", "0:v:0", "-vf", fmt.Sprintf("scale=%d:%d:out_range=tv,format=nv12,hwupload", width, height),
-		"-c:v", "h264_vaapi", "-async_depth", "1", "-b:v", "4M", "-bf", "0", "-g", fmt.Sprint(gop),
+		"-map", "0:v:0", "-vf", fmt.Sprintf("scale=%d:%d:out_range=tv,format=nv12,hwupload", cfg.width, cfg.height),
+		"-c:v", "h264_vaapi", "-async_depth", "1", "-b:v", fmt.Sprintf("%dk", cfg.bitrate), "-bf", "0", "-g", strconv.Itoa(cfg.gop),
 		"-f", "tee", "[f=framecrc:flush_packets=1]pipe:3|[f=h264:flush_packets=1]pipe:1",
 	)
 	stdin, err := cmd.StdinPipe()
@@ -96,13 +114,13 @@ func run(ctx context.Context, device, jpeg, h264 string) error {
 	feeder := make(chan error, 1)
 	go func() {
 		defer stdin.Close()
-		err := sendJPEG(childCtx, input, stdin, metadata)
+		err := sendJPEG(childCtx, input, stdin, metadata, cfg.fps)
 		feeder <- err
 		if err != nil {
 			cancel()
 		}
 	}()
-	readErr := publishPackets(childCtx, packetInfo, stdout, metadata, sink)
+	readErr := publishPackets(childCtx, packetInfo, stdout, metadata, sink, cfg)
 	cancel()
 	waitErr := cmd.Wait()
 	if err := <-feeder; err != nil && !errors.Is(err, context.Canceled) {
@@ -117,8 +135,8 @@ func run(ctx context.Context, device, jpeg, h264 string) error {
 	return errors.New("FFmpeg output ended")
 }
 
-func sendJPEG(ctx context.Context, input *memsink.Sink, output io.Writer, metadata chan<- memsink.Frame) error {
-	clock := time.NewTicker(time.Second / fps)
+func sendJPEG(ctx context.Context, input *memsink.Sink, output io.Writer, metadata chan<- memsink.Frame, fps int) error {
+	clock := time.NewTicker(time.Second / time.Duration(fps))
 	defer clock.Stop()
 
 	var lastFrame *memsink.Frame

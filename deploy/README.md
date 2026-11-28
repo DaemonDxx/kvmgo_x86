@@ -73,7 +73,8 @@ mapped device's numeric group ID.
 docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.vaapi.yaml up -d --build --wait
 ```
 
-The overlay starts `kvmd-h264` under s6. It reads the uStreamer JPEG memsink
+With the overlay enabled, kvmd supervises `kvmd-h264` alongside uStreamer.
+The encoder reads the uStreamer JPEG memsink
 and publishes 1080p H.264 frames to `kvmd::ffmpeg::h264`. The web UI continues
 serving MJPEG while the H.264 memsink is being integrated with the clients.
 With an active HDMI source, check the GPU-encoded sink by dumping a few frames:
@@ -86,6 +87,19 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.v
 The encoder repeats the last JPEG while the screen is static. At 30 fps,
 a 30-frame GOP lets new clients join from a keyframe approximately once
 per second.
+
+The authenticated `POST /api/streamer/set_params` accepts these starting
+profiles. Send all four query parameters in one request.
+
+| Profile | `resolution` | `desired_fps` | `h264_bitrate` (kbit/s) | `h264_gop` |
+|---|---|---:|---:|---:|
+| Full HD (default) | `1920x1080` | 30 | 4000 | 30 |
+| Lower bandwidth | `1280x720` | 30 | 2000 | 30 |
+
+Bitrate and GOP changes restart the H.264 encoder. Resolution and frame rate
+also apply to the capture process. To change the startup defaults, set
+`kvmd.streamer.resolution.default` and `kvmd.streamer.h264_bitrate.default`
+in the usual `/etc/kvmd/override.yaml`.
 
 ## Configuration
 

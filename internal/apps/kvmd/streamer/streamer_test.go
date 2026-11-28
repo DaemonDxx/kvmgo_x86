@@ -208,6 +208,31 @@ func TestStreamerPollStateGranularity(t *testing.T) {
 	}
 }
 
+func TestApplyParamsWithSeparateH264Encoder(t *testing.T) {
+	capture, encoder := &fakeRunner{}, &fakeRunner{}
+	s := New(Options{
+		Params:     NewParams(testStreamerSection(t, allFeaturesOverrides())),
+		Runner:     capture,
+		H264Runner: encoder,
+	})
+	s.EnsureStart()
+	s.ApplyParams(map[string]any{"h264_bitrate": 2000, "h264_gop": 30}, false)
+	if capture.restarts != 0 || encoder.restarts != 1 {
+		t.Fatalf("bitrate/GOP restarted capture %d times and encoder %d times", capture.restarts, encoder.restarts)
+	}
+	if got := encoder.starts[1]; got["h264_bitrate"] != "2000" || got["h264_gop"] != "30" {
+		t.Fatalf("encoder parameters = %v", got)
+	}
+	s.ApplyParams(map[string]any{"resolution": "1024x768"}, false)
+	if capture.restarts != 1 || encoder.restarts != 2 || encoder.starts[2]["resolution"] != "1024x768" {
+		t.Fatalf("resolution did not restart capture and encoder with new parameters")
+	}
+	s.Cleanup()
+	if capture.running || encoder.running {
+		t.Fatal("cleanup left a process running")
+	}
+}
+
 type fakeRunner struct {
 	mu       sync.Mutex
 	running  bool

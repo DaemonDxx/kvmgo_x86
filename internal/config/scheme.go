@@ -121,6 +121,7 @@ func MakeScheme() Scheme {
 				"pre_start_cmd_remove": O([]string{}, validators.Options),
 				"pre_start_cmd_append": O([]string{}, validators.Options),
 				"cmd":                  O([]string{"/bin/true"}, validators.Command),
+				"h264_cmd":             O([]string{}, validators.Command).E([]string{}),
 				"cmd_remove":           O([]string{}, validators.Options),
 				"cmd_append":           O([]string{}, validators.Options),
 				"post_stop_cmd":        O([]string{"/bin/true", "post-stop"}, validators.Command),

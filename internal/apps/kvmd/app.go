@@ -371,6 +371,7 @@ func (a *App) streamController(ctx context.Context) {
 		}
 		prev = cur
 
+		var changes map[string]any
 		if a.hasNewStreamerParams() {
 			// Python's controller waits for one second of quiet before
 			// applying accumulated params, so a burst of set_params requests
@@ -381,11 +382,10 @@ func (a *App) streamController(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			a.streamer.SetParams(a.takeNewStreamerParams())
-			a.setResetStreamer(true)
+			changes = a.takeNewStreamerParams()
 		}
-		if a.takeResetStreamer() {
-			a.streamer.EnsureRestart()
+		if reset := a.takeResetStreamer(); reset || len(changes) > 0 {
+			a.streamer.ApplyParams(changes, reset)
 		}
 
 		if !a.streamerNotifier.Wait(ctx) {
@@ -426,12 +426,6 @@ func (a *App) takeNewStreamerParams() map[string]any {
 	params := a.newStreamerParams
 	a.newStreamerParams = map[string]any{}
 	return params
-}
-
-func (a *App) setResetStreamer(reset bool) {
-	a.streamerMu.Lock()
-	a.resetStreamer = reset
-	a.streamerMu.Unlock()
 }
 
 func (a *App) takeResetStreamer() bool {
