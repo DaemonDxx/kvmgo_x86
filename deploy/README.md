@@ -43,6 +43,40 @@ updates `/etc/kvmd/htpasswd` and `/etc/kvmd/vncpasswd`. Use a private
 browser window and a fresh VNC connection to check both password changes.
 VNCAuth uses the first eight bytes, so change the password within those bytes.
 
+## Session mode (start on SSH, stop on disconnect)
+
+For short-lived access, copy `scripts/kvm-session.sh` to the server and run it
+over a TTY:
+
+```sh
+scp scripts/kvm-session.sh server:/docker/pikmgo/kvm-session.sh
+ssh server 'chmod +x /docker/pikmgo/kvm-session.sh'
+ssh -t server /docker/pikmgo/kvm-session.sh
+```
+
+The script builds the Compose command with `compose.yaml`,
+`compose.vaapi.yaml` and `compose.session.yaml`, starts the stack with
+`--no-build --wait`, prints the web/VNC addresses and then follows the logs
+until `Ctrl+C`, `SIGTERM` or an SSH disconnect (SIGHUP). On exit it runs
+`docker compose down --remove-orphans`: containers and the network are removed,
+but the named `pikvm-config` and `pikvm-run` volumes are preserved.
+
+By default the script generates a new `KVMD_PASSWORD` (16 hex characters) and
+`VNC_PASSWORD` (8 hex characters) for every session and prints them once. The
+backend entrypoint writes them into `htpasswd`/`vncpasswd` on start, so the
+`deploy/.env` passwords are not used and no new secret is stored on disk.
+Pass `--keep-env` to reuse the values from `deploy/.env` instead.
+
+`compose.session.yaml` sets `restart: "no"` so the stack does not come back
+after a host reboot or Docker restart without the script. The VAAPI overlay is
+always enabled; set `PIKVM_VAAPI_DEVICE` if the render node is not
+`/dev/dri/renderD128`. The images referenced by `PIKVM_VAAPI_IMAGE` and
+`PIKVM_WEB_IMAGE` must already exist on the server.
+
+Use `--deploy-dir DIR` (or `PIKVM_DEPLOY_DIR`) if the Compose files live
+elsewhere. Only one session can run at a time; the script takes a lock in
+`/tmp/pikvm-session.lock`.
+
 ## Devices
 
 Compose maps host devices to stable container paths:

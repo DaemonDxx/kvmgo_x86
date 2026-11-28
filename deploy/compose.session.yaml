@@ -1,0 +1,5 @@
+services:
+  pikvm:
+    restart: "no"
+  web:
+    restart: "no"
