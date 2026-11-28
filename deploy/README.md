@@ -29,9 +29,17 @@ Open `http://<host>/`, log in as `admin` (or `KVMD_USER`) and use the KVM page.
 The VNC page is available at `http://<host>/vnc/`; connect TigerVNC to
 `<host>::5900` with `VNC_PASSWORD`.
 
-To change a password, edit `deploy/.env` and run the same Compose command.
-Compose recreates the backend with the new environment, then the entrypoint
-updates `/etc/kvmd/htpasswd` and `/etc/kvmd/vncpasswd`.
+To rotate credentials, update `KVMD_PASSWORD` and `VNC_PASSWORD` in
+`deploy/.env` and apply it with the deployed project name.
+
+```sh
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --no-build --wait
+```
+
+Compose recreates the backend with the new environment. Its entrypoint
+updates `/etc/kvmd/htpasswd` and `/etc/kvmd/vncpasswd`. Use a private
+browser window and a fresh VNC connection to check both password changes.
+VNCAuth uses the first eight bytes, so change the password within those bytes.
 
 ## Devices
 

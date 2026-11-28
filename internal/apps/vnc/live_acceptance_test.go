@@ -30,7 +30,8 @@ import (
 //	PIKVMGO_LIVE_AUTH=none|vncauth|vencrypt|x509|vencrypt-none
 //
 // Optional: PIKVMGO_LIVE_USER, PIKVMGO_LIVE_PASS,
-// PIKVMGO_LIVE_VNCAUTH_PASS, PIKVMGO_LIVE_H264=1.
+// PIKVMGO_LIVE_VNCAUTH_PASS, PIKVMGO_LIVE_REJECT_VNCAUTH_PASS (for rotation
+// tests), PIKVMGO_LIVE_H264=1.
 
 type liveAuth struct {
 	mode      string
@@ -272,9 +273,9 @@ func readSecurityResult(r io.Reader) error {
 	}
 	reason, _ := readReasonRaw(r)
 	if reason == "" {
-		reason = "authentication failed"
+		return rfb.ErrAuthFailed
 	}
-	return fmt.Errorf("%s", reason)
+	return fmt.Errorf("%w: %s", rfb.ErrAuthFailed, reason)
 }
 
 func vencryptClientHandshake(conn net.Conn) ([]uint32, error) {
@@ -766,15 +767,19 @@ func TestLiveAuth(t *testing.T) {
 		// VNCAuth uses only the first 8 bytes of the password. Change the
 		// beginning, otherwise appending "-wrong" would produce the same DES
 		// key for an already 8-byte-long password.
-		bad.vncPass = "!" + auth.vncPass
+		bad.vncPass = envOr("PIKVMGO_LIVE_REJECT_VNCAUTH_PASS", "!"+auth.vncPass)
 	case "vencrypt", "x509":
 		bad.pass = auth.pass + "-wrong"
 	default:
 		t.Fatalf("unsupported auth mode %q", auth.mode)
 	}
-	if session, err := tryConnectLive(liveAddr(t), bad); err == nil {
+	session, err := tryConnectLive(liveAddr(t), bad)
+	if err == nil {
 		session.close()
 		t.Fatalf("wrong password was accepted in %s mode", auth.mode)
+	}
+	if !errors.Is(err, rfb.ErrAuthFailed) {
+		t.Fatalf("expected authentication rejection in %s mode, got %v", auth.mode, err)
 	}
 }
 
