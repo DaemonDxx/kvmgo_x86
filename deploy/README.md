@@ -134,6 +134,26 @@ make vnc-live-container VNC_ADDR=<host>:5900 VNC_PASS=<password>
 This uses `go test -tags live` against the already running container; it does
 not start the local acceptance stack.
 
+## Compose E2E without hardware
+
+Run the same test as GitHub Actions from the repository root on Linux with
+Docker Engine and a Compose version that supports `!reset` and `up --wait`.
+
+```sh
+bash scripts/docker-e2e.sh
+```
+
+The script builds the application images and starts an isolated Compose
+project without published ports. Chromium logs in through nginx, checks
+`/api/log` before and after login, receives HID state over WebSocket and
+displays a synthetic MJPEG frame. The RFB test verifies VNC authentication
+and the same JPEG frame. The CH9329 emulator records a press and release
+from each client.
+
+Each run writes its test output under `artifacts/docker-e2e.*/`. On failure,
+the script collects Compose status, service logs and the emulator's serial
+capture before removing the test project. GitHub Actions uploads that directory.
+
 ## Multi-architecture builds
 
 Both images build for `linux/amd64` and `linux/arm64`:

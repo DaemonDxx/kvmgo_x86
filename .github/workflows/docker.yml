@@ -30,6 +30,20 @@ jobs:
           VNC_PASSWORD: ci-vnc-password
         run: docker compose -f deploy/compose.yaml config --quiet
 
+  e2e:
+    name: Compose E2E without hardware
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/docker-e2e.sh
+      - name: Upload Compose diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-e2e-diagnostics
+          path: artifacts/docker-e2e.*/
+
   images:
     name: Build multi-arch images
     runs-on: ubuntu-latest
