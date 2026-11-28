@@ -22,6 +22,10 @@ ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/kvmd ./cmd/kvmd
 
+FROM go-builder AS h264-builder
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o /out/kvmd-h264 ./cmd/kvmd-h264
+
 # ---------------------------------------------------------------------------
 # uStreamer
 # ---------------------------------------------------------------------------
@@ -137,6 +141,8 @@ STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 FROM runtime AS vaapi
+
+COPY --from=h264-builder /out/kvmd-h264 /usr/bin/kvmd-h264
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg mesa-va-drivers \

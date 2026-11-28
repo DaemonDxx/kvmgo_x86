@@ -276,6 +276,14 @@ func (s *Sink) WaitFrame(keyRequired bool) (*Frame, error) {
 		EncodeLongDouble(s.mem[s.layout.offsetLastClientTS:], monotonicNow())
 
 		id := binary.LittleEndian.Uint64(s.mem[s.layout.offsetID:])
+		if keyRequired && (id == s.lastID || s.mem[s.layout.offsetKey] == 0) {
+			if s.layout.offsetWantsKey >= 0 {
+				s.mem[s.layout.offsetWantsKey] = 1
+			}
+			if s.layout.offsetKeyRequested >= 0 {
+				s.mem[s.layout.offsetKeyRequested] = 1
+			}
+		}
 		if id == s.lastID {
 			if err := unlockShared(s.fd); err != nil {
 				return nil, err
@@ -331,14 +339,6 @@ func (s *Sink) WaitFrame(keyRequired bool) (*Frame, error) {
 		s.lastData = data
 		s.hasFrame = true
 
-		if keyRequired {
-			if s.layout.offsetWantsKey >= 0 && s.mem[s.layout.offsetWantsKey] == 0 {
-				s.mem[s.layout.offsetWantsKey] = 1
-			}
-			if s.layout.offsetKeyRequested >= 0 && s.mem[s.layout.offsetKeyRequested] == 0 {
-				s.mem[s.layout.offsetKeyRequested] = 1
-			}
-		}
 		if err := unlockShared(s.fd); err != nil {
 			return nil, err
 		}

@@ -85,6 +85,8 @@ done
 
 if [ -n "${VAAPI_DEVICE_PATH:-}" ]; then
     grant_kvmd_device "$VAAPI_DEVICE_PATH"
+    [ -x /usr/bin/kvmd-h264 ] || fail "VAAPI needs the VAAPI backend image"
+    touch /etc/s6-overlay/user-bundles.d/user/contents.d/kvmd-h264
 fi
 
 # Keep the service accounts in the same groups as the PiKVM packages: both

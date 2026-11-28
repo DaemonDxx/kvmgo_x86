@@ -73,23 +73,19 @@ mapped device's numeric group ID.
 docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.vaapi.yaml up -d --build --wait
 ```
 
-Run this check while the HDMI source is active. FFmpeg subscribes to the
-uStreamer MJPEG socket and reports the number of frames encoded through VAAPI.
-The web UI continues serving MJPEG during this check.
+The overlay starts `kvmd-h264` under s6. It reads the uStreamer JPEG memsink
+and publishes 1080p H.264 frames to `kvmd::ffmpeg::h264`. The web UI continues
+serving MJPEG while the H.264 memsink is being integrated with the clients.
+With an active HDMI source, check the GPU-encoded sink by dumping a few frames:
 
 ```sh
 docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.vaapi.yaml exec -T pikvm \
-  runuser -u kvmd -- bash -o pipefail -c '
-    curl --fail --silent --show-error --no-buffer --unix-socket /run/kvmd/ustreamer.sock \
-      http://localhost/stream | \
-    ffmpeg -nostdin -hide_banner -vaapi_device "$VAAPI_DEVICE_PATH" \
-      -f mpjpeg -r 30 -i pipe:0 -vf format=nv12,hwupload \
-      -c:v h264_vaapi -b:v 4M -bf 0 -g 30 -f null -
-  '
+  runuser -u kvmd -- timeout 10 ustreamer-dump --sink kvmd::ffmpeg::h264 --count 30
 ```
 
-Stop the check with Ctrl+C. Compare bandwidth and frame delivery with the
-same input activity and capture settings when testing H.264 clients.
+The encoder repeats the last JPEG while the screen is static. At 30 fps,
+a 30-frame GOP lets new clients join from a keyframe approximately once
+per second.
 
 ## Configuration
 
